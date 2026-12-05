@@ -66,6 +66,10 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
   "as opened" snapshot is taken only after the document editor has settled (`baseline()` →
   `settle()`): TipTap adds an empty paragraph after a last list, heading or table on its first
   transaction, which made such documents "unsaved" on opening (0.2.1).
+- **No white flash on opening** (0.2.2, as Focal): a window waits hidden until the page has put the
+  document in (`writ.ready()`), is shown **cloaked** (DWM cloaking through koffi, `cloak()` in main),
+  maximized then if it should be, and uncloaked once the page has drawn twice in the shown window
+  (`reveal` → `doc:revealed`); safety nets 0.5 s, 1.5 s after loading, 4 s. Never `setOpacity`.
 - The window: its normal size and place and whether it's maximized are written to the settings as
   they change (and on closing); a new window opens maximized when the one in front is, or (the first)
   when the last one was (0.2.1).

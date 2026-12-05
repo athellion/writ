@@ -1,6 +1,6 @@
 {
   "name": "writ",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Bjørnar's own writing app: documents with headings and basic formatting, saved as Word files.",
   "main": "electron/main.cjs",
   "scripts": {
@@ -21,6 +21,8 @@
     },
     "files": [
       "dist/**",
+      "!node_modules/koffi/build/koffi/!(win32_x64)/**",
+      "!node_modules/koffi/{src,vendor,doc}/**",
       "electron/**",
       "build/icon.png",
       "package.json"
@@ -84,6 +86,7 @@
     "docx": "^9.15.3",
     "iconv-lite": "^0.7.3",
     "jszip": "^3.10.2",
+    "koffi": "^2.16.4",
     "mammoth": "^1.13.0",
     "marked": "^18.1.3"
   }

@@ -7,7 +7,12 @@ const on = (channel) => (fn) => {
   return () => ipcRenderer.off(channel, h);
 };
 
+// Asked by Writ once the window is shown: answer after two frames drawn at the shown size, so the
+// window is uncloaked only with the document in it (no white flash).
+ipcRenderer.on('reveal', () => requestAnimationFrame(() => requestAnimationFrame(() => ipcRenderer.send('doc:revealed'))));
+
 contextBridge.exposeInMainWorld('writ', {
+  ready: () => ipcRenderer.send('doc:ready'),
   init: () => ipcRenderer.invoke('doc:init'),
   changed: (dirty) => ipcRenderer.send('doc:changed', dirty),
   touched: () => ipcRenderer.send('doc:touched'),

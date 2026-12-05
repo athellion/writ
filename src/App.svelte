@@ -131,6 +131,8 @@
     baseline();
     refresh();
     document.title = name;
+    // the document is in: once it has been drawn, the window can be shown
+    requestAnimationFrame(() => writ.ready());
   });
 
   writ.onSettings((s) => {

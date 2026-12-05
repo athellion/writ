@@ -87,6 +87,41 @@ function colours() {
 }
 const titleOf = (d) => `${d.dirty ? '• ' : ''}${nameOf(d)} — Writ`;
 
+// Cloaking: Windows' own way of keeping a window on screen and drawn while nobody can see it (DWM
+// cloaking, through koffi), used to hide Windows' blank first frame (Focal 0.9.4). Never setOpacity:
+// Electron makes a see-through window "layered" for good, and layered windows flash when minimized.
+let dwmSet = null;
+if (isWin) {
+  try {
+    const koffi = require('koffi');
+    dwmSet = koffi.load('dwmapi.dll').func('long __stdcall DwmSetWindowAttribute(intptr_t hwnd, uint32_t attr, _In_ int *value, uint32_t size)');
+  } catch (e) {
+    log('cloaking unavailable: ' + e.message);
+  }
+}
+const DWMWA_CLOAK = 13;
+function cloak(w, on) {
+  if (!dwmSet || w.isDestroyed()) return false;
+  try {
+    const h = w.getNativeWindowHandle();
+    const hwnd = h.length >= 8 ? h.readBigInt64LE(0) : BigInt(h.readInt32LE(0));
+    const r = dwmSet(hwnd, DWMWA_CLOAK, [on ? 1 : 0], 4);
+    if (r !== 0) log(`cloak ${on ? 'on' : 'off'} refused (${r})`);
+    return r === 0;
+  } catch (e) {
+    log('cloak failed: ' + e.message);
+    return false;
+  }
+}
+// The page has drawn the document in the shown window (or the safety net ran out): uncloaked.
+function revealed(d, how) {
+  if (!d.win || d.win.isDestroyed() || !d.revealTimer) return;
+  clearTimeout(d.revealTimer);
+  d.revealTimer = null;
+  if (d.win.cloaked) d.win.cloaked = !cloak(d.win, false);
+  d.revealedHow = how;
+}
+
 // The window in front (the one a new window takes after), if any.
 const frontWindow = () => BrowserWindow.getFocusedWindow() || [...docs.values()].map((d) => d.win).filter((w) => w && !w.isDestroyed()).pop();
 
@@ -177,18 +212,24 @@ async function openDoc({ file = null } = {}) {
   });
   d.win.docId = d.id;
   docs.set(d.id, d);
-  // Shown as soon as the page has drawn; and in any case once it has loaded, or after a few seconds,
-  // so a window never stays hidden (on his PC Electron's "drawn" signal sometimes never comes; Jot 0.9.1).
-  const reveal = (why) => {
+  // No white flash (as Focal, FAMILY.md section 7): the window waits out of sight until the page has
+  // put the document in (writ.ready). Then it's shown cloaked, maximized if it should be, and
+  // uncloaked only once the page has drawn twice in the shown window (reveal → revealed), so Windows'
+  // blank first frame never shows. Safety nets: shown anyway 1.5 s after the page has loaded, or after
+  // 4 s, so a window never stays hidden (Jot 0.9.1).
+  d.show = (why) => {
     if (d.win.isDestroyed() || d.shown) return;
-    d.shown = true;
+    d.shown = why;
+    d.win.cloaked = cloak(d.win, true);
     if (d.maximize) d.win.maximize(); // (which also shows it)
     d.win.show();
     log('window shown', `(${why})`);
+    clearTimeout(d.revealTimer);
+    d.revealTimer = setTimeout(() => revealed(d, 'timer'), 500);
+    d.win.webContents.send('reveal');
   };
-  d.win.once('ready-to-show', () => reveal('drawn'));
-  d.win.webContents.once('did-finish-load', () => setTimeout(() => reveal('loaded'), 300));
-  setTimeout(() => reveal('waited'), 4000);
+  d.win.webContents.once('did-finish-load', () => setTimeout(() => d.show('loaded'), 1500));
+  setTimeout(() => d.show('waited'), 4000);
   d.win.webContents.on('render-process-gone', (_e, x) => log('page stopped', x.reason, x.exitCode));
   d.win.webContents.on('preload-error', (_e, p, err) => log('preload error', err.message));
   d.win.webContents.on('console-message', (_e, level, message) => level >= 2 && log('page says:', message));
@@ -277,6 +318,14 @@ async function changedOnDisk(d) {
 }
 
 // ---------- talking to the page ----------
+ipcMain.on('doc:ready', (e) => {
+  const d = docOf(e);
+  if (d) d.show('drawn');
+});
+ipcMain.on('doc:revealed', (e) => {
+  const d = docOf(e);
+  if (d) revealed(d, 'drawn');
+});
 ipcMain.handle('doc:init', (e) => {
   const d = docOf(e);
   if (!d) return null;
@@ -533,7 +582,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!docs.size) await openDoc();
     if (E2E) {
       globalThis.writ = {
-        docs: () => [...docs.values()].map((d) => ({ id: d.id, path: d.path, kind: d.kind, dirty: d.dirty, title: d.win?.getTitle(), left: d.left, form: d.form })),
+        docs: () => [...docs.values()].map((d) => ({ id: d.id, path: d.path, kind: d.kind, dirty: d.dirty, title: d.win?.getTitle(), left: d.left, form: d.form, shown: d.shown || null, revealed: d.revealedHow || null })),
         open: async (f) => (await openDoc({ file: f }))?.id,
         newDoc: async () => (await openDoc()).id,
         win: (id) => docs.get(id)?.win,

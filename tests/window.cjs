@@ -47,6 +47,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await w.waitForSelector('.ProseMirror');
     await wait(700);
     const d = (await app.evaluate(() => globalThis.writ.docs()))[0];
+    if (k === 'ends with a list') {
+      // no white flash: shown only once the page had put the document in, and uncloaked once drawn
+      check('the window is shown once the page has the document in (not by a safety net)', d.shown === 'drawn', d.shown);
+      check('…and made visible once the page has drawn in the shown window', d.revealed === 'drawn', d.revealed);
+    }
     check(`a Word document that ${k} opens as saved`, !d.dirty && !(await w.locator('.top .dot').count()));
     const closed = app.waitForEvent('close').catch(() => {});
     await w.evaluate(() => window.writ.requestClose()).catch(() => {});

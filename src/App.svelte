@@ -131,8 +131,10 @@
     baseline();
     refresh();
     document.title = name;
-    // the document is in: once it has been drawn, the window can be shown
-    requestAnimationFrame(() => writ.ready());
+    // the document is in: the window can be shown. Said at once, not after an animation frame:
+    // Electron holds frames back in a hidden window, so that signal came late or not at all (0.2.3).
+    await tick();
+    writ.ready();
   });
 
   writ.onSettings((s) => {

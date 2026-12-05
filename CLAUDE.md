@@ -69,7 +69,12 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
 - **No white flash on opening** (0.2.2, as Focal): a window waits hidden until the page has put the
   document in (`writ.ready()`), is shown **cloaked** (DWM cloaking through koffi, `cloak()` in main),
   maximized then if it should be, and uncloaked once the page has drawn twice in the shown window
-  (`reveal` → `doc:revealed`); safety nets 0.5 s, 1.5 s after loading, 4 s. Never `setOpacity`.
+  (`reveal` → `doc:revealed`, after the page is the window's size); safety nets 0.7 s, 1.5 s after
+  loading, 4 s. Never `setOpacity`. `ready()` is sent at once after mounting, never from an animation
+  frame (Electron holds those back in a hidden window: 0.2.2's often never came). Chromium's occlusion
+  tracking is off (`disable-features=CalculateNativeWinOcclusion`, as Focal): a cloaked window can look
+  covered, and then it isn't drawn (0.2.3). The diary notes "window shown (why)" and "window visible
+  (how, ms)".
 - The window: its normal size and place and whether it's maximized are written to the settings as
   they change (and on closing); a new window opens maximized when the one in front is, or (the first)
   when the last one was (0.2.1).

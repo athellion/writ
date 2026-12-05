@@ -23,6 +23,10 @@ const isWin = process.platform === 'win32';
 // The pure white flash Electron's windows can show when minimised and restored on Windows: drawing
 // through Direct3D 9 stops it (found for Focal, FAMILY.md section 7).
 if (isWin) app.commandLine.appendSwitch('use-angle', 'd3d9');
+// Chromium stops drawing a window it thinks is covered, and a cloaked window (see cloak() below) can
+// look covered to it: then the page never draws, the safety net uncloaks a blank window, and it flashes
+// white. Turned off, as in Focal (0.9.3). (Any other feature to turn off goes in this same line.)
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 // ---------- a small diary (%APPDATA%\Writ\writ.log), for finding out what happened ----------
 function log(...parts) {
@@ -120,6 +124,7 @@ function revealed(d, how) {
   d.revealTimer = null;
   if (d.win.cloaked) d.win.cloaked = !cloak(d.win, false);
   d.revealedHow = how;
+  log('window visible', `(${how}, ${Date.now() - d.revealAt} ms)`);
 }
 
 // The window in front (the one a new window takes after), if any.
@@ -225,8 +230,11 @@ async function openDoc({ file = null } = {}) {
     d.win.show();
     log('window shown', `(${why})`);
     clearTimeout(d.revealTimer);
-    d.revealTimer = setTimeout(() => revealed(d, 'timer'), 500);
-    d.win.webContents.send('reveal');
+    d.revealAt = Date.now();
+    d.revealTimer = setTimeout(() => revealed(d, 'timer'), 700);
+    // the page answers once it has drawn at this size (the window's inside, maximized or not)
+    const [w, h] = d.win.getContentSize();
+    d.win.webContents.send('reveal', { w, h });
   };
   d.win.webContents.once('did-finish-load', () => setTimeout(() => d.show('loaded'), 1500));
   setTimeout(() => d.show('waited'), 4000);

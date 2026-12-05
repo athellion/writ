@@ -92,6 +92,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await w.waitForSelector('.ProseMirror');
   await wait(1200);
   check('the next time Writ starts, its window opens maximized', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized()));
+  {
+    const d = (await app.evaluate(() => globalThis.writ.docs()))[0];
+    check('…shown by the page\'s own signal, and made visible once drawn at the maximized size', d.shown === 'drawn' && d.revealed === 'drawn', [d.shown, d.revealed]);
+    check('Chromium keeps drawing a window it thinks is covered (as Focal)', await app.evaluate(({ app }) => app.commandLine.getSwitchValue('disable-features').includes('CalculateNativeWinOcclusion')));
+  }
   await app.close();
 
   // a new empty window, and a file then opened into it with Open… (it takes the empty window's place)
@@ -100,6 +105,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await w.waitForSelector('.ProseMirror');
   await wait(1200);
   check('an empty new window opens maximized too', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized()));
+  {
+    const d = (await app.evaluate(() => globalThis.writ.docs()))[0];
+    check('…and a new document is shown by the page\'s own signal too (0.2.2 waited for the safety net)', d.shown === 'drawn' && d.revealed === 'drawn', [d.shown, d.revealed]);
+  }
   await w.evaluate(() => window.writ.open());
   await wait(2500);
   const opened = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed()).map((x) => ({ max: x.isMaximized(), title: x.getTitle() })));

@@ -7,9 +7,19 @@ const on = (channel) => (fn) => {
   return () => ipcRenderer.off(channel, h);
 };
 
-// Asked by Writ once the window is shown: answer after two frames drawn at the shown size, so the
-// window is uncloaked only with the document in it (no white flash).
-ipcRenderer.on('reveal', () => requestAnimationFrame(() => requestAnimationFrame(() => ipcRenderer.send('doc:revealed'))));
+// Asked by Writ once the window is shown (still cloaked): answer once the page is the window's size
+// (a maximized window may still be catching up) and has then drawn two frames, so the window is made
+// visible only with the document drawn at its full size (no white flash).
+ipcRenderer.on('reveal', (_e, size) => {
+  const started = performance.now();
+  const sized = () => !size || (Math.abs(window.innerWidth - size.w) <= 1 && Math.abs(window.innerHeight - size.h) <= 1);
+  const wait = () => {
+    if (sized() || performance.now() - started > 400) {
+      requestAnimationFrame(() => requestAnimationFrame(() => ipcRenderer.send('doc:revealed')));
+    } else requestAnimationFrame(wait);
+  };
+  wait();
+});
 
 contextBridge.exposeInMainWorld('writ', {
   ready: () => ipcRenderer.send('doc:ready'),

@@ -39,7 +39,8 @@ function log(...parts) {
 const DEFAULTS = {
   theme: 'system', // system | light | dark
   outline: true, // the outline beside the page
-  bounds: null, // where the last window was, for the next new one
+  bounds: null, // where the last window was (its size and place when not maximized), for the next new one
+  maximized: false, // whether it was maximized: the next window opens maximized too
   lastFolder: null,
 };
 let settings = { ...DEFAULTS };
@@ -52,7 +53,14 @@ function loadSettings() {
   }
   nativeTheme.themeSource = settings.theme;
 }
+// (moving, resizing and maximizing write the settings a moment after it settles, not on every step)
+let saveTimer;
+function saveSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 600);
+}
 function saveSettings() {
+  clearTimeout(saveTimer);
   try {
     fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
     fs.writeFileSync(settingsFile() + '.tmp', JSON.stringify(settings, null, 2));
@@ -79,11 +87,15 @@ function colours() {
 }
 const titleOf = (d) => `${d.dirty ? '• ' : ''}${nameOf(d)} — Writ`;
 
+// The window in front (the one a new window takes after), if any.
+const frontWindow = () => BrowserWindow.getFocusedWindow() || [...docs.values()].map((d) => d.win).filter((w) => w && !w.isDestroyed()).pop();
+
 // Where a new window goes: a little below and to the right of the window in front, kept on screen.
+// (Its size and place when not maximized; whether it opens maximized is decided in openDoc.)
 function nextBounds() {
   const W = 1180, H = 860;
-  const front = BrowserWindow.getFocusedWindow() || [...docs.values()].map((d) => d.win).filter((w) => w && !w.isDestroyed()).pop();
-  let b = front ? front.getBounds() : settings.bounds || null;
+  const front = frontWindow();
+  let b = front ? front.getNormalBounds() : settings.bounds || null;
   if (front) b = { ...b, x: b.x + 28, y: b.y + 28 };
   const area = screen.getDisplayMatching(b || { x: 0, y: 0, width: W, height: H }).workArea;
   if (!b) b = { width: Math.min(W, area.width), height: Math.min(H, area.height), x: 0, y: 0 };
@@ -141,6 +153,9 @@ async function openDoc({ file = null } = {}) {
     }
   }
   const b = nextBounds();
+  // maximized like the window in front, or (the first window) like the last window was
+  const front = frontWindow();
+  d.maximize = front ? front.isMaximized() : !!settings.maximized;
   const c = colours();
   d.win = new BrowserWindow({
     ...b,
@@ -167,6 +182,7 @@ async function openDoc({ file = null } = {}) {
   const reveal = (why) => {
     if (d.win.isDestroyed() || d.shown) return;
     d.shown = true;
+    if (d.maximize) d.win.maximize(); // (which also shows it)
     d.win.show();
     log('window shown', `(${why})`);
   };
@@ -188,10 +204,28 @@ async function openDoc({ file = null } = {}) {
     }
   });
   d.win.on('closed', () => {
+    saveSettings();
     unwatch(d);
     docs.delete(d.id);
   });
-  for (const ev of ['move', 'resize']) d.win.on(ev, () => (settings.bounds = d.win.getBounds()));
+  // Remembered for the next window, and the next time Writ starts: the window's size and place (as it
+  // is when not maximized), and whether it's maximized.
+  for (const ev of ['move', 'resize']) {
+    d.win.on(ev, () => {
+      if (d.win.isMinimized() || d.win.isMaximized() || d.win.isFullScreen()) return;
+      settings.bounds = d.win.getNormalBounds();
+      saveSoon();
+    });
+  }
+  d.win.on('maximize', () => {
+    settings.maximized = true;
+    saveSoon();
+  });
+  d.win.on('unmaximize', () => {
+    settings.maximized = false;
+    settings.bounds = d.win.getNormalBounds();
+    saveSoon();
+  });
   if (process.env.WRIT_DEV_URL) d.win.loadURL(process.env.WRIT_DEV_URL);
   else d.win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   watch(d);
@@ -392,7 +426,9 @@ async function openFiles(files, here) {
       here = null;
       const d = await openDoc({ file: f });
       if (d && d !== old && !old.win.isDestroyed()) {
-        d.win.setBounds(old.win.getBounds());
+        // it takes the empty window's place: the same size and place, maximized if that was
+        d.win.setBounds(old.win.getNormalBounds());
+        d.maximize = old.win.isMaximized();
         old.closing = true;
         d.win.once('show', () => !old.win.isDestroyed() && old.win.close());
       }

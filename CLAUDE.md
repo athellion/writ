@@ -62,13 +62,20 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
   measure margins on block widgets, and clicks below would land on the wrong line.
 - Tables: Word tables in and out (header row = Word's header row, `tableHeader` only when true);
   GFM tables in Markdown.
-- Any change marks the document unsaved at once; the exact comparison runs after typing stops.
+- Any change marks the document unsaved at once; the exact comparison runs after typing stops. The
+  "as opened" snapshot is taken only after the document editor has settled (`baseline()` →
+  `settle()`): TipTap adds an empty paragraph after a last list, heading or table on its first
+  transaction, which made such documents "unsaved" on opening (0.2.1).
+- The window: its normal size and place and whether it's maximized are written to the settings as
+  they change (and on closing); a new window opens maximized when the one in front is, or (the first)
+  when the last one was (0.2.1).
 
 ## Build and test
 ```sh
 npm install
 npx vite build && xvfb-run -a -s "-screen 0 1600x1000x24" node tests/e2e.cjs        # the document editor
 xvfb-run -a -s "-screen 0 1600x1000x24" node tests/markdown.cjs                      # Markdown mode, switching, tables
+node tests/window.cjs        # opening as saved, the window remembered (runs openbox on its own screen)
 CHROMIUM_PATH=/opt/pw-browsers/chromium-*/chrome-linux/chrome node scripts/icons.cjs   # icons
 npm run dist:win     # electron-builder, then Vestibulum (../vestibulum cloned beside Writ)
 node ../atelier/tools/card.cjs   # its card for Atelier's installers folder

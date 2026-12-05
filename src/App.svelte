@@ -99,6 +99,13 @@
     }, 150);
   }
 
+  // The document as it is now becomes "as opened / as saved", once the editor has settled (see
+  // settle() in lib/editor.js: the document editor's own tidying isn't a change he made).
+  function baseline() {
+    doc.settle();
+    saved = doc.snapshot();
+  }
+
   // Puts the right editor on the sheet for this kind of document (replacing the one there).
   function mount(k, content) {
     doc?.destroy();
@@ -120,9 +127,9 @@
     version = d.version;
     look(settings);
     mount(d.kind, d.kind === 'md' ? d.text : d.html);
-    saved = doc.snapshot();
-    refresh();
     doc.focus('start');
+    baseline();
+    refresh();
     document.title = name;
   });
 
@@ -137,7 +144,7 @@
     const content = kind === 'md' ? text : html;
     if (replace) {
       doc.replace(content);
-      saved = doc.snapshot();
+      baseline();
       dirty = false;
       left = l;
       refresh();
@@ -193,7 +200,7 @@
   function keepTheirs() {
     doc.replace(disk.content);
     left = disk.left;
-    saved = doc.snapshot();
+    baseline();
     dirty = false;
     writ.changed(false);
     disk = null;
@@ -232,7 +239,7 @@
         return;
       }
       mount(to, content);
-      saved = doc.snapshot();
+      baseline();
       dirty = false;
       writ.changed(false);
       name = r.name;
@@ -244,7 +251,8 @@
     } else {
       mount(to, content);
       writ.setKind(to);
-      saved = blank ? doc.snapshot() : '\u0000'; // (an untitled document that was written in stays unsaved)
+      if (blank) baseline();
+      else saved = '\u0000'; // (an untitled document that was written in stays unsaved)
       changed();
       say(to === 'md' ? 'Markdown mode' : 'Back to a Word document');
     }

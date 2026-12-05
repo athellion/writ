@@ -536,6 +536,7 @@ function mdAdapter(view, plainLookC) {
       view.focus();
     },
     destroy: () => view.destroy(),
+    settle: () => {}, // (Markdown mode never changes the text by itself)
     replace: (t) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: t }, selection: { anchor: Math.min(view.state.selection.main.head, t.length) } }),
     selectedText: () => {
       const r = st().selection.main;

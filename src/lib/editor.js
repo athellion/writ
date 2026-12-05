@@ -349,6 +349,9 @@ export function createDocEditor(element, hooks) {
     focus: (where) => editor.commands.focus(where || undefined),
     destroy: () => editor.destroy(),
     replace: (html) => editor.commands.setContent(html, { emitUpdate: false }),
+    // Lets the editor finish its own tidying of a freshly loaded document (it adds an empty line after
+    // a last list, heading or table, so there's somewhere to write), so that isn't taken for a change.
+    settle: () => editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false)),
     selectedText: () => {
       const { from, to, empty } = editor.state.selection;
       return empty ? '' : editor.state.doc.textBetween(from, to, ' ');

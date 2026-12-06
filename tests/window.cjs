@@ -51,6 +51,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       // no white flash: shown only once the page had put the document in, and uncloaked once drawn
       check('the window is shown once the page has the document in (not by a safety net)', d.shown === 'drawn', d.shown);
       check('…and made visible once the page has drawn in the shown window', d.revealed === 'drawn', d.revealed);
+      const f = d.seen?.frames || [];
+      check('…after three real frames, each later than the one before', f.length === 3 && f[0] < f[1] && f[1] < f[2], f);
+      check('…and never sooner than 150 ms after it was shown (Windows needs that moment)', d.visibleAfter >= 150, d.visibleAfter);
     }
     check(`a Word document that ${k} opens as saved`, !d.dirty && !(await w.locator('.top .dot').count()));
     const closed = app.waitForEvent('close').catch(() => {});

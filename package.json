@@ -1,6 +1,6 @@
 {
   "name": "writ",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Bjørnar's own writing app: documents with headings and basic formatting, saved as Word files.",
   "main": "electron/main.cjs",
   "scripts": {

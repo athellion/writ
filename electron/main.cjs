@@ -118,13 +118,24 @@ function cloak(w, on) {
   }
 }
 // The page has drawn the document in the shown window (or the safety net ran out): uncloaked.
-function revealed(d, how) {
+// The window stays cloaked at least this long after being shown, whatever the page says: Windows needs a
+// moment to get the first picture of a newly shown (and newly maximized) window onto the screen (0.2.4).
+const HOLD_MS = 150;
+function revealed(d, how, seen) {
   if (!d.win || d.win.isDestroyed() || !d.revealTimer) return;
+  const wait = HOLD_MS - (Date.now() - d.revealAt);
+  if (how === 'drawn' && wait > 0) {
+    clearTimeout(d.revealHold);
+    d.revealHold = setTimeout(() => revealed(d, how, seen), wait);
+    return;
+  }
   clearTimeout(d.revealTimer);
   d.revealTimer = null;
   if (d.win.cloaked) d.win.cloaked = !cloak(d.win, false);
   d.revealedHow = how;
-  log('window visible', `(${how}, ${Date.now() - d.revealAt} ms)`);
+  d.revealedMs = Date.now() - d.revealAt;
+  d.revealedSeen = seen || null;
+  log('window visible', `(${how}, ${Date.now() - d.revealAt} ms)`, seen ? `frames at ${seen.frames.join('/')} ms, page ${seen.size.join('×')}` : '');
 }
 
 // The window in front (the one a new window takes after), if any.
@@ -231,7 +242,7 @@ async function openDoc({ file = null } = {}) {
     log('window shown', `(${why})`);
     clearTimeout(d.revealTimer);
     d.revealAt = Date.now();
-    d.revealTimer = setTimeout(() => revealed(d, 'timer'), 700);
+    d.revealTimer = setTimeout(() => revealed(d, 'timer'), 1000);
     // the page answers once it has drawn at this size (the window's inside, maximized or not)
     const [w, h] = d.win.getContentSize();
     d.win.webContents.send('reveal', { w, h });
@@ -330,9 +341,9 @@ ipcMain.on('doc:ready', (e) => {
   const d = docOf(e);
   if (d) d.show('drawn');
 });
-ipcMain.on('doc:revealed', (e) => {
+ipcMain.on('doc:revealed', (e, seen) => {
   const d = docOf(e);
-  if (d) revealed(d, 'drawn');
+  if (d) revealed(d, 'drawn', seen);
 });
 ipcMain.handle('doc:init', (e) => {
   const d = docOf(e);
@@ -590,7 +601,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!docs.size) await openDoc();
     if (E2E) {
       globalThis.writ = {
-        docs: () => [...docs.values()].map((d) => ({ id: d.id, path: d.path, kind: d.kind, dirty: d.dirty, title: d.win?.getTitle(), left: d.left, form: d.form, shown: d.shown || null, revealed: d.revealedHow || null })),
+        docs: () => [...docs.values()].map((d) => ({ id: d.id, path: d.path, kind: d.kind, dirty: d.dirty, title: d.win?.getTitle(), left: d.left, form: d.form, shown: d.shown || null, revealed: d.revealedHow || null, visibleAfter: d.revealedMs ?? null, seen: d.revealedSeen || null })),
         open: async (f) => (await openDoc({ file: f }))?.id,
         newDoc: async () => (await openDoc()).id,
         win: (id) => docs.get(id)?.win,

@@ -3,7 +3,35 @@
   // its section away on the page (the words stay, only out of sight); drag a heading to move it with its
   // whole section, subheadings and all.
   // `readonly` (the "as Word" view): the headings only take you there; nothing folds or moves
-  let { heads = [], here = null, readonly = false, onjump, onfold, onmove } = $props();
+  let { heads = [], here = null, readonly = false, width = 248, onjump, onfold, onmove, onresize, onresized } = $props();
+
+  // The outline's right edge can be dragged to make it wider or narrower (0.3.2, his wish: long
+  // headings). The width follows the mouse while dragging and is kept when let go; a double-click on
+  // the edge puts it back to its usual width.
+  const MIN = 180;
+  const max = () => Math.min(640, Math.round(window.innerWidth * 0.5));
+  const fit = (w) => Math.round(Math.min(max(), Math.max(MIN, w)));
+  let sizing = $state(false);
+  function startDrag(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const edge = e.currentTarget;
+    edge.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = width;
+    sizing = true;
+    const move = (m) => onresize?.(fit(startW + m.clientX - startX));
+    const up = (u) => {
+      edge.removeEventListener('pointermove', move);
+      edge.removeEventListener('pointerup', up);
+      edge.removeEventListener('pointercancel', up);
+      sizing = false;
+      onresized?.(fit(startW + u.clientX - startX));
+    };
+    edge.addEventListener('pointermove', move);
+    edge.addEventListener('pointerup', up);
+    edge.addEventListener('pointercancel', up);
+  }
 
   let dragging = $state(null); // the position of the heading being dragged
   let dropAt = $state(undefined); // the position it would be dropped before (null: at the end)
@@ -42,7 +70,9 @@
   }
 </script>
 
-<nav class="outline" aria-label="Outline">
+<nav class="outline" class:sizing aria-label="Outline" style:width="{width}px">
+  <!-- the edge that's dragged to make the outline wider or narrower -->
+  <div class="edge" role="separator" aria-orientation="vertical" aria-label="Outline width" title="Drag to make the outline wider or narrower (double-click: its usual width)" onpointerdown={startDrag} ondblclick={() => onresized?.(248)}></div>
   <header>
     <span class="h">Outline</span>
     {#if heads.length}<span class="n">{heads.length} {heads.length === 1 ? 'heading' : 'headings'}</span>{/if}
@@ -79,11 +109,39 @@
 <style>
   .outline {
     flex: none;
-    width: 248px;
+    position: relative;
     display: flex;
     flex-direction: column;
     border-right: 1px solid var(--line);
     min-height: 0;
+  }
+  /* a few pixels either side of the border take the drag; the border itself lights up in the accent */
+  .edge {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -4px;
+    width: 8px;
+    cursor: col-resize;
+    z-index: 5;
+  }
+  .edge::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .edge:hover::after,
+  .sizing .edge::after {
+    opacity: 0.55;
+  }
+  .sizing {
+    user-select: none;
   }
   header {
     display: flex;

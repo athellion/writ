@@ -7,10 +7,9 @@
 // is added with the same buttons and keys as in the document editor, which write the marks for him.
 // Nothing is ever converted or rebuilt: what isn't touched stays exactly as it was in the file.
 //
-// One exception to "never shown": a table shows its raw lines (with the | between cells) while the
-// cursor is inside it, since a table's text can't be edited any other way; elsewhere it's drawn as a
-// table. "Show plain text" shows the whole file as it is.
-import { EditorState, StateField, StateEffect, Compartment, EditorSelection, RangeSet } from '@codemirror/state';
+// Tables too: always drawn as tables, their cells written in directly (see "tables" below). "Show
+// plain text" shows the whole file as it is.
+import { EditorState, StateField, StateEffect, Compartment, EditorSelection, RangeSet, Annotation } from '@codemirror/state';
 import { EditorView, Decoration, WidgetType, keymap, placeholder, drawSelection } from '@codemirror/view';
 import { history, defaultKeymap, historyKeymap, undo, redo, undoDepth, redoDepth } from '@codemirror/commands';
 import { Language, defineLanguageFacet, syntaxTree, ensureSyntaxTree } from '@codemirror/language';
@@ -109,47 +108,367 @@ const baseField = StateField.define({
   update: (v, tr) => tr.effects.reduce((acc, e) => (e.is(setBaseFx) ? e.value : acc), v),
 });
 
-// A table, drawn: its cells from the raw lines (a click puts the cursor in it, showing its lines).
-const cellsOf = (line) => {
-  let t = line.trim();
-  if (t.startsWith('|')) t = t.slice(1);
-  if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
-  return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
-};
+// ---------- tables ----------
+const byTable = Annotation.define(); // (a change the table makes itself: the cursor is put in a cell by hand)
+// A table is always drawn as a table, its lines never shown (like every other mark). Its cells are
+// written in directly: each cell is a small editing box of its own, and every change in it is written
+// straight back into the table's line in the file, touching only that cell's words (the rest of the
+// line, its spacing included, stays exactly as it was). Adding or removing rows and columns rewrites
+// the table's lines in the usual "| a | b |" form.
+
+// a line's cells: where each one's words start and end in the line (a "\|" is a | inside a cell)
+function cellSpans(line) {
+  const bars = [];
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '\\') { i++; continue; }
+    if (line[i] === '|') bars.push(i);
+  }
+  const first = line.search(/\S/), last = line.trimEnd().length - 1;
+  const lead = bars.length && bars[0] === first;
+  const trail = bars.length && bars[bars.length - 1] === last && !(lead && bars.length === 1);
+  const inner = bars.filter((b, i) => !(lead && i === 0) && !(trail && i === bars.length - 1));
+  const start = lead ? first + 1 : 0, end = trail ? last : line.length;
+  const edges = [start - 1, ...inner, end];
+  const spans = [];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const a = edges[i] + 1, b = edges[i + 1];
+    const seg = line.slice(a, b);
+    const ls = seg.length - seg.trimStart().length, ts = seg.length - seg.trimEnd().length;
+    const empty = !seg.trim();
+    spans.push({ a, b, from: empty ? a : a + ls, to: empty ? a : b - ts, raw: seg.trim(), empty });
+  }
+  return { lead, spans };
+}
+// the table's rows as the cells' own text (row 0 the header; the line of dashes kept apart)
+function tableModel(text) {
+  const lines = text.split('\n');
+  const head = cellSpans(lines[0]);
+  const n = head.spans.length;
+  const fit = (cells) => Array.from({ length: n }, (_, i) => cells[i] ?? '');
+  const rows = lines.filter((l, i) => i !== 1 && l.trim()).map((l) => fit(cellSpans(l).spans.map((c) => c.raw)));
+  const dash = fit(cellSpans(lines[1] || '').spans.map((c) => c.raw)).map((d) => (/^:?-+:?$/.test(d) ? d : '---'));
+  return { lead: head.lead, rows, dash };
+}
+function tableText(m) {
+  const row = (cells) => (m.lead ? `| ${cells.join(' | ')} |` : cells.join(' | ')).trimEnd();
+  return [row(m.rows[0]), row(m.dash), ...m.rows.slice(1).map(row)].join('\n');
+}
+// the table round a place in the text: its whole lines
+function tableAround(state, pos) {
+  let found = null;
+  tree(state).iterate({
+    from: pos, to: pos,
+    enter(n) {
+      if (found) return false;
+      if (n.name === 'Table') {
+        found = { from: state.doc.lineAt(n.from).from, to: state.doc.lineAt(n.to).to };
+        return false;
+      }
+    },
+  });
+  return found && pos >= found.from && pos <= found.to ? found : null;
+}
+
+const unescape = (s) => s.replace(/\\\|/g, '|');
+// a cell's words as they're shown (bold, italic, struck through, code, links; the marks themselves hidden)
 const inline = (s) => {
-  const esc = s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const esc = unescape(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return esc
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, '$1<em>$2</em>')
     .replace(/~~(.+?)~~/g, '<s>$1</s>')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '<a>$1</a>');
+    .replace(/\[([^\]]*)\]\(([^)]*)\)/g, (_, w, h) => `<a data-href="${h.replace(/"/g, '&quot;')}">${w}</a>`);
 };
+// and back: what's in a cell's box, written as Markdown
+function cellText(node) {
+  let out = '';
+  for (const ch of node.childNodes) {
+    if (ch.nodeType === 3) out += ch.nodeValue.replace(/\|/g, '\\|');
+    else if (ch.nodeType === 1) {
+      const t = ch.tagName, inner = cellText(ch);
+      if (t === 'BR') { out += ' '; continue; }
+      if (!inner.trim()) { out += inner; continue; }
+      // (the marks go round the words, never round the spaces beside them)
+      const [, l, w, r] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/);
+      const wrap = (m, m2 = m) => l + m + w + m2 + r;
+      if (t === 'STRONG' || t === 'B') out += wrap('**');
+      else if (t === 'EM' || t === 'I') out += wrap('*');
+      else if (t === 'S' || t === 'STRIKE' || t === 'DEL') out += wrap('~~');
+      else if (t === 'CODE') out += wrap('`');
+      else if (t === 'A') out += l + `[${w}](${ch.dataset.href || ''})` + r;
+      else out += inner;
+    }
+  }
+  return out;
+}
+const cellMd = (cell) => cellText(cell).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+
+// the cell boxes: where they are, and putting the cursor in one
+const cellsOfWrap = (wrap) => [...wrap.querySelectorAll('tr')].map((tr) => [...tr.children]);
+function wrapAt(view, from) {
+  for (const w of view.contentDOM.querySelectorAll('.md-tablewrap')) {
+    try { if (view.posAtDOM(w) === from) return w; } catch {}
+  }
+  return null;
+}
+function placeIn(cell, atEnd = true) {
+  cell.focus();
+  const r = document.createRange();
+  r.selectNodeContents(cell);
+  if (atEnd !== 'all') r.collapse(!atEnd);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+// after the text has changed: the cursor into cell (row, col) of the table starting at `from`
+function enterCell(view, from, row, col, atEnd = true) {
+  const wrap = wrapAt(view, from);
+  if (!wrap) return false;
+  const rows = cellsOfWrap(wrap);
+  const r = rows[Math.max(0, Math.min(row, rows.length - 1))];
+  if (!r) return false;
+  placeIn(r[Math.max(0, Math.min(col, r.length - 1))], atEnd);
+  return true;
+}
+// out of the table, to the line above or below it (a blank line is made when there is none, as
+// Markdown needs one between a table and the text round it)
+function leaveTable(view, from, down) {
+  const s = view.state;
+  const t = tableAround(s, from);
+  if (!t) return;
+  if (down) {
+    if (t.to < s.doc.length) view.dispatch({ selection: { anchor: t.to + 1 }, scrollIntoView: true });
+    else view.dispatch({ changes: { from: t.to, insert: '\n\n' }, selection: { anchor: t.to + 2 }, userEvent: 'input', scrollIntoView: true });
+  } else if (t.from > 0) view.dispatch({ selection: { anchor: t.from - 1 }, scrollIntoView: true });
+  else view.dispatch({ changes: { from: 0, insert: '\n\n' }, selection: { anchor: 0 }, userEvent: 'input', scrollIntoView: true });
+  view.focus();
+}
+// a cell's place: which row and column, and the table's start in the text
+function whereIs(view, cell) {
+  const wrap = cell.closest('.md-tablewrap');
+  const rows = cellsOfWrap(wrap);
+  const row = rows.findIndex((r) => r.includes(cell));
+  return { wrap, rows, row, col: rows[row].indexOf(cell), from: view.posAtDOM(wrap) };
+}
+// one cell's words changed: written into its line, touching nothing else
+function writeCell(view, cell) {
+  const { from, row, col } = whereIs(view, cell);
+  const t = tableAround(view.state, from);
+  if (!t) return;
+  const md = cellMd(cell);
+  const lineNo = view.state.doc.lineAt(t.from).number + (row === 0 ? 0 : row + 1);
+  const line = view.state.doc.line(lineNo);
+  const { spans } = cellSpans(line.text);
+  const c = spans[col];
+  let change;
+  if (!c) {
+    // (a row shorter than the header: written out again in full)
+    const m = tableModel(view.state.sliceDoc(t.from, t.to));
+    m.rows[row][col] = md;
+    change = { from: t.from, to: t.to, insert: tableText(m) };
+  } else if (c.raw === md) return;
+  else if (c.empty) change = { from: line.from + c.a, to: line.from + c.b, insert: md ? ` ${md} ` : ' ' };
+  else change = { from: line.from + c.from, to: line.from + c.to, insert: md };
+  view.dispatch({ changes: change, selection: { anchor: t.from }, userEvent: 'input' });
+}
+// the table's rows and columns: added, taken away
+function tableEdit(view, cmd, row, col) {
+  const s = view.state;
+  const t = tableAround(s, s.selection.main.head);
+  if (!t) return;
+  const m = tableModel(s.sliceDoc(t.from, t.to));
+  const blank = () => m.rows[0].map(() => '');
+  let r = row, c = col;
+  if (cmd === 'rowAbove') m.rows.splice(row, 0, blank());
+  else if (cmd === 'rowBelow') { m.rows.splice(row + 1, 0, blank()); r = row + 1; }
+  else if (cmd === 'colLeft' || cmd === 'colRight') {
+    const at = cmd === 'colLeft' ? col : col + 1;
+    m.rows.forEach((cells) => cells.splice(at, 0, ''));
+    m.dash.splice(at, 0, '---');
+    c = at;
+  } else if (cmd === 'delRow') {
+    m.rows.splice(row, 1);
+    r = Math.min(row, m.rows.length - 1);
+  } else if (cmd === 'delCol') {
+    m.rows.forEach((cells) => cells.splice(col, 1));
+    m.dash.splice(col, 1);
+    c = Math.min(col, m.dash.length - 1);
+  }
+  if (cmd === 'delTable' || !m.rows.length || !m.dash.length) {
+    // the table goes, and the blank line after it with it
+    let to = Math.min(t.to + 1, s.doc.length);
+    if (to < s.doc.length && !s.doc.lineAt(to).text.trim()) to = Math.min(s.doc.lineAt(to).to + 1, s.doc.length);
+    view.dispatch({ changes: { from: t.from, to }, selection: { anchor: t.from }, userEvent: 'delete' });
+    view.focus();
+    return;
+  }
+  view.dispatch({ changes: { from: t.from, to: t.to, insert: tableText(m) }, selection: { anchor: t.from }, userEvent: 'input', annotations: byTable.of(true) });
+  enterCell(view, t.from, r, c);
+}
+
+// what a cell's keys do: Tab and the arrows move between cells, Enter goes down, and the editor's own
+// keys (undo, bold, italic, strikethrough) work on the cell
+function cellKey(view, e) {
+  const cell = e.target.closest('td, th');
+  if (!cell) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const { rows, row, col, from } = whereIs(view, cell);
+  const go = (r, c, atEnd = true) => { e.preventDefault(); placeIn(rows[r][c], atEnd); };
+  const last = rows.length - 1, lastCol = rows[row].length - 1;
+  const sel = getSelection();
+  const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+  const atEdge = (end) => {
+    if (!range || !range.collapsed) return false;
+    const r = document.createRange();
+    r.selectNodeContents(cell);
+    if (end) r.setStart(range.endContainer, range.endOffset);
+    else r.setEnd(range.startContainer, range.startOffset);
+    return !r.toString().length;
+  };
+  // the caret on the cell's first (or last) line, for a cell whose words wrap
+  const onEdgeLine = (bottom) => {
+    if (!range) return true;
+    const rr = range.getClientRects()[0], cr = cell.getBoundingClientRect();
+    if (!rr) return true;
+    const lh = parseFloat(getComputedStyle(cell).lineHeight) || 20;
+    return bottom ? cr.bottom - rr.bottom < lh : rr.top - cr.top < lh;
+  };
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    if (e.shiftKey) {
+      if (col > 0) go(row, col - 1);
+      else if (row > 0) go(row - 1, rows[row - 1].length - 1);
+    } else if (col < lastCol) go(row, col + 1);
+    else if (row < last) go(row + 1, 0);
+    else tableEdit(view, 'rowBelow', row, 0);
+    return;
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (row < last) go(row + 1, col);
+    else leaveTable(view, from, true);
+    return;
+  }
+  if (e.key === 'ArrowUp' && !e.shiftKey && onEdgeLine(false)) {
+    if (row > 0) go(row - 1, col);
+    else { e.preventDefault(); leaveTable(view, from, false); }
+    return;
+  }
+  if (e.key === 'ArrowDown' && !e.shiftKey && onEdgeLine(true)) {
+    if (row < last) go(row + 1, col);
+    else { e.preventDefault(); leaveTable(view, from, true); }
+    return;
+  }
+  if (e.key === 'ArrowLeft' && !e.shiftKey && atEdge(false)) {
+    if (col > 0) go(row, col - 1);
+    else if (row > 0) go(row - 1, rows[row - 1].length - 1);
+    else { e.preventDefault(); leaveTable(view, from, false); }
+    return;
+  }
+  if (e.key === 'ArrowRight' && !e.shiftKey && atEdge(true)) {
+    if (col < lastCol) go(row, col + 1, false);
+    else if (row < last) go(row + 1, 0, false);
+    else { e.preventDefault(); leaveTable(view, from, true); }
+    return;
+  }
+  if (!mod) return;
+  const k = e.key.toLowerCase();
+  if (k === 'a') { e.preventDefault(); placeIn(cell, 'all'); } // (the cell's words, not the whole text)
+  else if (k === 'z' || k === 'y') {
+    e.preventDefault();
+    (k === 'y' || e.shiftKey ? redo : undo)(view);
+    // (the cell's words follow the text; the cursor stays in the cell)
+    requestAnimationFrame(() => (cell.isConnected ? placeIn(cell) : enterCell(view, from, row, col)));
+  } else if (k === 'b' && !e.shiftKey && !e.altKey) { e.preventDefault(); cellFormat('bold'); }
+  else if (k === 'i' && !e.shiftKey && !e.altKey) { e.preventDefault(); cellFormat('italic'); }
+  else if (k === 'x' && e.shiftKey) { e.preventDefault(); cellFormat('strikeThrough'); }
+  else if (k === 'u' || k === 'k' || e.altKey) e.preventDefault(); // (no underline in Markdown; links and headings not in a cell)
+}
+function cellFormat(how) {
+  document.execCommand('styleWithCSS', false, false);
+  document.execCommand(how);
+}
+
 class TableWidget extends WidgetType {
   constructor(text, at) { super(); this.text = text; this.at = at; }
   eq(o) { return o.text === this.text && o.at === this.at; }
+  shape() {
+    const m = tableModel(this.text);
+    return `${m.rows.length}x${m.dash.length}`;
+  }
+  fill(rows, keep) {
+    const m = tableModel(this.text);
+    m.rows.forEach((cells, r) => cells.forEach((raw, c) => {
+      const cell = rows[r]?.[c];
+      // (the cell being written in keeps its own words while they say the same, so the cursor stays put)
+      if (!cell || (cell === keep && cellMd(cell) === raw.replace(/\s+/g, ' ').trim())) return;
+      if (cell.dataset.raw !== raw || cellMd(cell) !== raw) {
+        cell.innerHTML = inline(raw);
+        cell.dataset.raw = raw;
+      }
+    }));
+  }
   toDOM(view) {
-    const lines = this.text.split('\n').filter((l) => l.trim());
     // (the space around it is padding on a wrapper: CodeMirror can't measure margins on drawn blocks,
     // and clicks below the table would land on the wrong line)
     const wrap = document.createElement('div');
     wrap.className = 'md-tablewrap';
+    wrap.dataset.shape = this.shape();
     const t = wrap.appendChild(document.createElement('table'));
     t.className = 'md-table';
-    lines.forEach((l, i) => {
-      if (i === 1) return; // (the line of dashes under the header)
+    const m = tableModel(this.text);
+    m.rows.forEach((cells, i) => {
       const tr = t.insertRow();
-      for (const c of cellsOf(l)) {
-        const cell = document.createElement(i === 0 ? 'th' : 'td');
-        cell.innerHTML = inline(c);
-        tr.appendChild(cell);
-      }
+      cells.forEach(() => {
+        const cell = tr.appendChild(document.createElement(i === 0 ? 'th' : 'td'));
+        cell.contentEditable = 'true';
+        cell.spellcheck = false;
+      });
     });
-    wrap.addEventListener('mousedown', (e) => {
+    this.fill(cellsOfWrap(wrap), null);
+    const hooks = () => view.writ || {};
+    wrap.addEventListener('input', (e) => {
+      const cell = e.target.closest('td, th');
+      if (cell) writeCell(view, cell);
+    });
+    wrap.addEventListener('keydown', (e) => cellKey(view, e));
+    wrap.addEventListener('focusin', (e) => {
+      const cell = e.target.closest('td, th');
+      if (!cell) return;
+      const { from, row, col } = whereIs(view, cell);
+      hooks().cell = { cell, row, col, from };
+      // (the editor's own cursor waits at the table, so the toolbar knows it's in one)
+      view.dispatch({ selection: { anchor: from } });
+    });
+    wrap.addEventListener('focusout', () => {
+      const sel = getSelection();
+      const h = hooks();
+      if (h.cell && sel.rangeCount) h.cell.range = sel.getRangeAt(0).cloneRange();
+    });
+    const tick = () => hooks().onSelection?.();
+    wrap.addEventListener('keyup', tick);
+    wrap.addEventListener('mouseup', tick);
+    // words pasted into a cell come in as plain words, on one line
+    wrap.addEventListener('paste', (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.at + 2 } });
-      view.focus();
+      const words = (e.clipboardData?.getData('text/plain') || '').replace(/\s*\n\s*/g, ' ');
+      document.execCommand('insertText', false, words);
+    });
+    wrap.addEventListener('drop', (e) => e.preventDefault());
+    // a click beside the table (its padding): the cursor to the line above or below it
+    wrap.addEventListener('mousedown', (e) => {
+      if (e.target.closest('td, th')) return;
+      e.preventDefault();
+      const r = t.getBoundingClientRect();
+      leaveTable(view, view.posAtDOM(wrap), e.clientY > r.top + r.height / 2);
     });
     return wrap;
+  }
+  updateDOM(dom, view) {
+    if (dom.dataset.shape !== this.shape()) return false;
+    this.fill(cellsOfWrap(dom), document.activeElement);
+    return true;
   }
   ignoreEvent() { return true; }
 }
@@ -158,7 +477,7 @@ const hide = Decoration.replace({});
 const mk = (cls) => Decoration.mark({ class: cls });
 const ln = (cls) => Decoration.line({ class: cls });
 const M = { em: mk('md-em'), strong: mk('md-strong'), strike: mk('md-strike'), code: mk('md-code'), link: mk('md-link'), num: mk('md-num'), done: mk('md-done') };
-const L = { gap: ln('md-gap'), h1: ln('md-h md-h1'), h2: ln('md-h md-h2'), h3: ln('md-h md-h3'), quote: ln('md-quote'), li: ln('md-li'), fence: ln('md-fence'), raw: ln('md-rawtable') };
+const L = { gap: ln('md-gap'), h1: ln('md-h md-h1'), h2: ln('md-h md-h2'), h3: ln('md-h md-h3'), quote: ln('md-quote'), li: ln('md-li'), fence: ln('md-fence') };
 
 // ---------- folding and finding: state kept beside the text ----------
 const toggleFoldFx = StateEffect.define();
@@ -274,17 +593,9 @@ function draw(state, plain) {
       const n = node.name;
       if (isAway(node.from)) return false;
       if (n === 'Table') {
-        // drawn as a table, unless the cursor is in it (then its lines, to edit)
+        // always drawn as a table (its cells written in directly)
         const from = state.doc.lineAt(node.from).from, to = state.doc.lineAt(node.to).to;
-        if (!touches(from, to)) {
-          conceal(from, to, Decoration.replace({ widget: new TableWidget(state.doc.sliceString(from, to), from), block: true }));
-        } else {
-          for (let p = from; p <= to; ) {
-            const l = state.doc.lineAt(p);
-            add(l.from, l.from, L.raw);
-            p = l.to + 1;
-          }
-        }
+        conceal(from, to, Decoration.replace({ widget: new TableWidget(state.doc.sliceString(from, to), from), block: true }));
         return false;
       }
       if (n === 'Emphasis' || n === 'StrongEmphasis' || n === 'Strikethrough') {
@@ -517,6 +828,53 @@ function indentList(view, out) {
 }
 
 // ---------- the editor ----------
+// Backspace at the start of the line under a table, and Delete at the end of the line above one, go into
+// the table (an empty line there is taken away first), never joining the line onto the table's own lines.
+function backIntoTable(view) {
+  const s = view.state, r = s.selection.main;
+  if (!r.empty) return false;
+  const line = s.doc.lineAt(r.head);
+  if (r.head !== line.from || line.from === 0) return false;
+  const t = tableAround(s, line.from - 1);
+  if (!t || t.to !== line.from - 1) return false;
+  const rows = tableModel(s.sliceDoc(t.from, t.to)).rows.length;
+  if (!line.text.trim()) {
+    const gone = line.to < s.doc.length ? { from: line.from, to: line.to + 1 } : { from: line.from - 1, to: line.to };
+    view.dispatch({ changes: gone, selection: { anchor: t.from }, userEvent: 'delete', annotations: byTable.of(true) });
+  }
+  enterCell(view, t.from, rows - 1, 99, true);
+  return true;
+}
+// the up and down arrows from the line next to a table go into it (CodeMirror would step right over it)
+function arrowIntoTable(view, down) {
+  const s = view.state, r = s.selection.main;
+  if (!r.empty || s.field(plainField)) return false;
+  const line = s.doc.lineAt(r.head);
+  const probe = down ? line.to + 1 : line.from - 1;
+  if (probe < 0 || probe > s.doc.length) return false;
+  const t = tableAround(s, probe);
+  if (!t) return false;
+  const target = view.moveVertically(r, down).head;
+  if (down ? target < t.from : target > t.to) return false; // (still within a long line's own wrapped lines)
+  const rows = tableModel(s.sliceDoc(t.from, t.to)).rows.length;
+  return enterCell(view, t.from, down ? 0 : rows - 1, 0, true);
+}
+function forwardIntoTable(view) {
+  const s = view.state, r = s.selection.main;
+  if (!r.empty) return false;
+  const line = s.doc.lineAt(r.head);
+  if (r.head !== line.to || line.to >= s.doc.length) return false;
+  const t = tableAround(s, line.to + 1);
+  if (!t || t.from !== line.to + 1) return false;
+  let from = t.from;
+  if (!line.text.trim()) {
+    view.dispatch({ changes: { from: line.from, to: line.to + 1 }, selection: { anchor: line.from }, userEvent: 'delete', annotations: byTable.of(true) });
+    from = line.from;
+  }
+  enterCell(view, from, 0, 0, false);
+  return true;
+}
+
 // `base`: the document's folder as a file address (for its pictures), or null while it isn't saved.
 export function createMdEditor(parent, { text = '', base = null, onChange, onSelection, onLinkKey, onFindKey, onDropFiles }) {
   const plainLookC = new Compartment();
@@ -540,6 +898,10 @@ export function createMdEditor(parent, { text = '', base = null, onChange, onSel
       EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
       keymap.of([
         { key: 'Enter', run: continueList },
+        { key: 'Backspace', run: backIntoTable },
+        { key: 'ArrowUp', run: (v) => arrowIntoTable(v, false) },
+        { key: 'ArrowDown', run: (v) => arrowIntoTable(v, true) },
+        { key: 'Delete', run: forwardIntoTable },
         { key: 'Tab', run: (v) => indentList(v, false) },
         { key: 'Shift-Tab', run: (v) => indentList(v, true) },
         { key: 'Mod-b', run: (v) => toggleInline(v, '**') },
@@ -577,11 +939,23 @@ export function createMdEditor(parent, { text = '', base = null, onChange, onSel
       }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) onChange?.();
+        if (u.focusChanged && u.view.hasFocus && u.view.writ) u.view.writ.cell = null;
+        // the cursor moved onto a table (arrows, Ctrl+Home/End): into its cells
+        if (u.selectionSet && u.view.hasFocus && !u.state.field(plainField) && !u.transactions.some((t) => t.annotation(byTable))) {
+          const head = u.state.selection.main.head, t = tableAround(u.state, head);
+          if (t && u.state.selection.main.empty) {
+            const before = u.startState.selection.main.head;
+            const fromBelow = before > t.to || (before === t.to && head === t.to);
+            const rows = tableModel(u.state.sliceDoc(t.from, t.to)).rows.length;
+            queueMicrotask(() => enterCell(u.view, t.from, fromBelow ? rows - 1 : 0, 0, fromBelow));
+          }
+        }
         if (u.selectionSet || u.docChanged || u.transactions.some((t) => t.effects.length)) onSelection?.();
       }),
     ],
   });
   const view = new EditorView({ state, parent });
+  view.writ = { onSelection, cell: null }; // (the table cells' link to the page)
   return mdAdapter(view, plainLookC);
 }
 
@@ -590,12 +964,35 @@ function mdAdapter(view, plainLookC) {
   const st = () => view.state;
   const text = () => view.state.doc.toString();
   const linkAt = () => around(st(), ['Link']);
+  // a table cell being written in (or just left for a toolbar button)
+  const inCell = () => {
+    const c = view.writ.cell;
+    return c && c.cell.isConnected && !view.hasFocus && st().selection.main.head === c.from ? c : null;
+  };
+  // the cell's caret back where it was, then the browser's own bold/italic/strikethrough on it
+  const backInCell = (c) => {
+    if (document.activeElement === c.cell) return;
+    c.cell.focus();
+    if (c.range) {
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(c.range);
+    }
+  };
+  const cellHas = (c, tags) => {
+    const sel = getSelection();
+    let n = document.activeElement === c.cell && sel.rangeCount ? sel.getRangeAt(0).startContainer : c.range?.startContainer;
+    for (; n && n !== c.cell; n = n.parentNode) if (n.nodeType === 1 && tags.includes(n.tagName)) return true;
+    return false;
+  };
   return {
     kind: 'md',
     view,
     text,
     snapshot: text,
     focus: (where) => {
+      const c = !where && inCell();
+      if (c) return backInCell(c);
       if (where === 'start') view.dispatch({ selection: { anchor: 0 } });
       if (where === 'end') view.dispatch({ selection: { anchor: view.state.doc.length } });
       view.focus();
@@ -613,6 +1010,16 @@ function mdAdapter(view, plainLookC) {
     // what the toolbar shows: on, off, or unavailable (null) in Markdown
     active() {
       const s = st();
+      const c = inCell();
+      if (c) {
+        // in a table's cell: its words can be bold, italic or struck through; the rest is for lines
+        return {
+          style: 'p', cell: true,
+          bold: cellHas(c, ['STRONG', 'B']), italic: cellHas(c, ['EM', 'I']), underline: null, strike: cellHas(c, ['S', 'STRIKE', 'DEL']),
+          bullet: false, ordered: false, task: false, quote: false, link: false, table: true,
+          undo: undoDepth(s) > 0, redo: redoDepth(s) > 0,
+        };
+      }
       const has = (names) => !!around(s, names);
       const kind = lineKind(s.doc.lineAt(s.selection.main.head).text);
       return {
@@ -632,6 +1039,21 @@ function mdAdapter(view, plainLookC) {
       };
     },
     run(cmd) {
+      const c = inCell();
+      if (c) {
+        const how = { bold: 'bold', italic: 'italic', strike: 'strikeThrough' }[cmd];
+        if (how) {
+          backInCell(c);
+          cellFormat(how);
+        } else if (cmd === 'undo' || cmd === 'redo') {
+          (cmd === 'undo' ? undo : redo)(view);
+          if (c.cell.isConnected) backInCell(c);
+          else enterCell(view, c.from, c.row, c.col);
+        } else if (['rowAbove', 'rowBelow', 'colLeft', 'colRight', 'delRow', 'delCol', 'delTable'].includes(cmd)) {
+          tableEdit(view, cmd, c.row, c.col);
+        }
+        return; // (lists, quotes and headings don't go in a table's cell)
+      }
       const map = {
         bold: () => toggleInline(view, '**'),
         italic: () => toggleInline(view, '*'),
@@ -647,6 +1069,7 @@ function mdAdapter(view, plainLookC) {
       view.focus();
     },
     setStyle(v) {
+      if (inCell()) return;
       setLines(view, v === 'p' ? 'p' : v);
       view.focus();
     },
@@ -700,8 +1123,9 @@ function mdAdapter(view, plainLookC) {
       const before = line.text.trim() ? '\n\n' : line.from > 0 && s.doc.lineAt(line.from - 1).text.trim() ? '\n' : '';
       const at = line.text.trim() ? line.to : line.from;
       const t = `${before}| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n`;
-      view.dispatch({ changes: { from: at, insert: t }, selection: { anchor: at + before.length + 2, head: at + before.length + 10 }, userEvent: 'input' });
-      view.focus();
+      view.dispatch({ changes: { from: at, insert: t }, selection: { anchor: at + before.length }, userEvent: 'input', annotations: byTable.of(true) });
+      // (the first heading chosen, ready to be written over)
+      enterCell(view, at + before.length, 0, 0, 'all');
     },
     // the outline, the counts
     outline() {

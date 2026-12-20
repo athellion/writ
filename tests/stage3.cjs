@@ -136,16 +136,48 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   await wait(300);
   check('…but once written in, the view waits for a save (it shows the file, not the changes)', (await w.evaluate(() => window.__writ.view())) === null && /Save first/.test(await w.locator('.toast').innerText()));
 
-  // the dark look: the pages stay the file's white, a little dimmed
+  // the dark look: dark pages (0.3.2, his wish), or white as printed, chosen in the view's bar
   await w.keyboard.press('Control+z');
   await wait(400);
-  await app.evaluate(({ nativeTheme }) => (nativeTheme.themeSource = 'dark'));
+  await w.evaluate(() => window.writ.setSettings({ theme: 'dark' }));
   await wait(300);
   await w.keyboard.press('Control+e');
   await wait(600);
-  check('at night the view\'s pages stay white, dimmed a little', (await w.evaluate(() => getComputedStyle(document.querySelector('section.docx')).filter)) === 'brightness(0.88)');
+  const pageFilter = () => w.evaluate(() => getComputedStyle(document.querySelector('section.docx')).filter);
+  check('at night the view\'s pages are dark too: light and dark turned round, each colour keeping its hue', /^invert\(1\) hue-rotate\(180deg\)/.test(await pageFilter()), await pageFilter());
+  check('…its pictures turned back, so they look as they are', /invert\(1\)$/.test(await w.evaluate(() => getComputedStyle(document.querySelector('section.docx img')).filter)));
+  check('…the paper a shade lighter than the desk, no light edge round it', await w.evaluate(() => getComputedStyle(document.querySelector('section.docx')).boxShadow === 'none'));
   await w.screenshot({ path: `${shots}/s3-05-view-dark.png` });
-  await app.evaluate(({ nativeTheme }) => (nativeTheme.themeSource = 'light'));
+  await w.locator('.viewbar .btn', { hasText: 'Pages: dark' }).click();
+  await wait(300);
+  check('"Pages: dark" switches to white pages as printed (a little dimmed), and says so', (await pageFilter()) === 'brightness(0.88)' && (await w.locator('.viewbar .btn', { hasText: 'Pages: as printed' }).count()) === 1, [await pageFilter(), await w.locator('.viewbar').innerText()]);
+  check('…and it\'s remembered', JSON.parse(fs.readFileSync(path.join(data, 'settings.json'))).darkPages === false);
+  await w.screenshot({ path: `${shots}/s3-05b-view-dark-printed.png` });
+  await w.locator('.viewbar .btn', { hasText: 'Pages: as printed' }).click();
+  await wait(200);
+  await w.evaluate(() => window.writ.setSettings({ theme: 'light' }));
+  await wait(300);
+  check('…and in the light look there\'s no such button (the pages are white anyway)', (await w.locator('.viewbar .btn', { hasText: 'Pages' }).count()) === 0);
+
+  // the outline's edge, dragged wider (0.3.2, his wish: long headings)
+  const edge = await w.locator('.outline .edge').boundingBox();
+  await w.mouse.move(edge.x + 4, edge.y + 300);
+  await w.mouse.down();
+  await w.mouse.move(edge.x + 50, edge.y + 301, { steps: 5 });
+  await w.mouse.move(edge.x + 104, edge.y + 302, { steps: 5 });
+  await w.mouse.up();
+  await wait(400);
+  check('the outline\'s edge can be dragged: 100 px wider', Math.round((await w.locator('.outline').boundingBox()).width) === 348, (await w.locator('.outline').boundingBox()).width);
+  check('…and the width is remembered for next time', JSON.parse(fs.readFileSync(path.join(data, 'settings.json'))).outlineWidth === 348);
+  await w.mouse.move(edge.x + 104, edge.y + 300);
+  await w.mouse.down();
+  await w.mouse.move(edge.x + 1200, edge.y + 300, { steps: 6 });
+  await w.mouse.up();
+  await wait(300);
+  check('…never wider than half the window', Math.round((await w.locator('.outline').boundingBox()).width) === 640);
+  await w.locator('.outline .edge').dblclick();
+  await wait(300);
+  check('…and a double-click on the edge puts it back to its usual width', Math.round((await w.locator('.outline').boundingBox()).width) === 248);
 
   // ---------------- a formatted file that ends with a table (0.3.1) ----------------
   // The editor tidies such a document as it opens (an empty line after the last table); that tidying

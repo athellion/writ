@@ -21,6 +21,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (f) => crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex');
 const pdfInfo = (f) => execFileSync('pdfinfo', [f]).toString();
 const pdfText = (f, page) => execFileSync('pdftotext', ['-layout', ...(page ? ['-f', String(page), '-l', String(page)] : []), f, '-']).toString();
+// a PDF's bookmarks, as "level title" lines (read with Python's pypdf)
+const pdfBookmarks = (f) =>
+  execFileSync('python3', ['-c', 'import sys,pypdf\nr=pypdf.PdfReader(sys.argv[1])\ndef w(o,d):\n  for x in o:\n    if isinstance(x,list): w(x,d+1)\n    else: print(d, x.title)\nw(r.outline,1)', f]).toString().trim().split('\n').filter(Boolean);
 const pdfPictures = (f) => execFileSync('pdfimages', ['-list', f]).toString().trim().split('\n').length - 2;
 const fixture = (n) => path.join(__dirname, 'fixtures', n);
 
@@ -29,7 +32,7 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   const docs = path.join(root, 'Documents');
   fs.mkdirSync(docs);
   const data = path.join(root, 'data');
-  for (const f of ['formatted.docx', 'plain.docx', 'sun.png', 'ends-with-table.docx']) fs.copyFileSync(fixture(f), path.join(docs, f));
+  for (const f of ['formatted.docx', 'plain.docx', 'sun.png', 'ends-with-table.docx', 'fields.docx']) fs.copyFileSync(fixture(f), path.join(docs, f));
   const env = { ...process.env, WRIT_E2E: '1', WRIT_USER_DATA: data, WRIT_SAVE_AS: docs, WRIT_PICTURE: path.join(docs, 'sun.png') };
   const errs = [];
   const watch = (p) => {
@@ -193,6 +196,68 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   await t.evaluate(() => window.writ.close()).catch(() => {});
   await wait(300);
 
+  // ---------------- headings whose words come earlier too, page numbers, no empty pages (0.3.3) ----------------
+  // A board report: a contents list and a table cell with the headings' own words before the headings
+  // themselves (his budget document), and "Page X of Y" in the footer as Word's fields.
+  before = await app.windows();
+  await app.evaluate((_e, f) => globalThis.writ.open(f), path.join(docs, 'fields.docx'));
+  const fd = await newWindow(before);
+  watch(fd);
+  await fd.setViewportSize({ width: 1280, height: 860 });
+  await fd.waitForSelector('section.docx', { timeout: 8000 }).catch(() => {});
+  await wait(400);
+  check('a report with a contents list opens as Word lays it out', (await fd.evaluate(() => window.__writ.view())) === 'word');
+  const feet = await fd.evaluate(() => [...document.querySelectorAll('section.docx footer')].map((x) => x.innerText.trim()));
+  const empty = await fd.evaluate(() => [...document.querySelectorAll('section.docx article')].filter((a) => !a.innerText.trim()).length);
+  check('no empty pages where Word noted a page starting right after a break (0.3.3)', empty === 0, empty);
+  check('each page shows its own number and the number of pages (Word\'s fields, not the saved "1 of 1")', feet.length === 3 && feet.join('|') === 'Page 1 of 3|Page 2 of 3|Page 3 of 3', feet);
+  const landed = async (name) => {
+    await fd.locator('.outline .row .tx', { hasText: name }).first().click();
+    await wait(200);
+    return fd.evaluate(() => {
+      const top = document.querySelector('.desk').getBoundingClientRect().top;
+      const p = [...document.querySelectorAll('section.docx article p')].find((x) => x.getBoundingClientRect().top >= top - 2);
+      const pages = [...document.querySelectorAll('section.docx')];
+      return { page: pages.indexOf(p.closest('section.docx')) + 1, text: p.innerText.trim(), heading: /docx_heading/.test(p.className) };
+    });
+  };
+  let l = await landed('1 Background');
+  check('the outline goes to the heading itself, not the same words in the contents list', l.page === 2 && l.text === '1 Background' && l.heading, l);
+  l = await landed('2 The figures');
+  check('…nor the same words in a table\'s cell', l.page === 3 && l.text === '2 The figures' && l.heading, l);
+  // line spacing as Word's (0.3.3): 9 pt words in a table cell on lines of 9 × 1.15 pt, a half-line
+  // spacer as tall as half a line of 10 pt, and no page ending in an empty paragraph
+  const ls = await fd.evaluate(() => {
+    const cell = [...document.querySelectorAll('section.docx td p')].find((p) => /small print/.test(p.textContent));
+    const spacer = [...document.querySelectorAll('section.docx p')].find((p) => p.dataset && p.style.lineHeight && !p.textContent.replace(/\u200B/g, '').trim());
+    const z = parseFloat(getComputedStyle(document.querySelector('.wordview')).zoom) || 1;
+    const endsEmpty = [...document.querySelectorAll('section.docx > article')].filter((a) => a.lastElementChild?.tagName === 'P' && !a.lastElementChild.textContent.replace(/\u200B/g, '').trim()).length;
+    return { cellLine: cell ? cell.getBoundingClientRect().height / z : 0, spacer: spacer ? spacer.getBoundingClientRect().height / z : -1, endsEmpty };
+  });
+  check('a table\'s 9 pt words sit on lines of 9 pt × 1.15, as in Word (not Writ\'s own 19 px)', Math.abs(ls.cellLine - 9 * 1.15 * (4 / 3)) < 1.2, ls);
+  check('…a half-line spacer is half a line tall (not docx-preview\'s full line)', Math.abs(ls.spacer - 0.5 * 1.15 * 10 * (4 / 3)) < 1.2, ls);
+  check('…and no page ends with an empty leftover paragraph', ls.endsEmpty === 0, ls);
+  await fd.screenshot({ path: `${shots}/s3-fields.png` });
+  await fd.evaluate(() => window.writ.close()).catch(() => {});
+  await wait(300);
+  const fpdf = path.join(docs, 'fields.pdf');
+  // (the PDF from the view numbers its pages the same way)
+  before = await app.windows();
+  await app.evaluate((_e, f) => globalThis.writ.open(f), path.join(docs, 'fields.docx'));
+  const fd2 = await newWindow(before);
+  watch(fd2);
+  await fd2.waitForSelector('section.docx', { timeout: 8000 }).catch(() => {});
+  await wait(400);
+  await fd2.keyboard.press('Control+Shift+e');
+  for (let i = 0; i < 50 && !fs.existsSync(fpdf); i++) await wait(100);
+  await wait(400);
+  const ftext = fs.existsSync(fpdf) ? require('child_process').execFileSync('pdftotext', ['-layout', fpdf, '-']).toString() : '';
+  check('…and Export as PDF from the view prints them too', /Page 1 of 3/.test(ftext) && /Page 3 of 3/.test(ftext), ftext.slice(0, 300));
+  const fmarks = fs.existsSync(fpdf) ? pdfBookmarks(fpdf) : [];
+  check('…with the headings as the PDF\'s bookmarks, nested by level (his wish, 0.3.3)', fmarks.join('|') === '1 1 Background|1 2 The figures|2 Notes', fmarks);
+  await fd2.evaluate(() => window.writ.close()).catch(() => {});
+  await wait(300);
+
   // ---------------- a plain Word file opens on Writ's page ----------------
   before = await app.windows();
   await app.evaluate((_e, f) => globalThis.writ.open(f), path.join(docs, 'plain.docx'));
@@ -269,6 +334,8 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   check('Export as PDF: Writ\'s own layout on A4, named after the document', pages >= 3 && /\(A4\)/.test(linfo) && /Title:\s+Lang rapport/.test(linfo), linfo);
   check('…page numbers at the foot, since it runs to several pages', pdfText(longPdf, 2).trim().split('\n').pop().trim() === '2');
   check('…its pictures in it', pdfPictures(longPdf) >= 3);
+  const lmarks = pdfBookmarks(longPdf);
+  check('…and its headings as the PDF\'s bookmarks', lmarks[0] === '1 Lang rapport' && lmarks.length >= 2, lmarks);
   check('…and the toast says how many pages', new RegExp(`Exported: plain\\.pdf \\(${pages} pages\\)`).test(await p.locator('.toast').innerText()));
   execFileSync('pdftoppm', ['-r', '45', '-png', '-f', '1', '-l', '2', longPdf, `${shots}/s3-07-writ-pdf`]);
 

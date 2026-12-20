@@ -5,6 +5,11 @@
 const { BrowserWindow } = require('electron');
 const path = require('path');
 
+// The document's headings as the PDF's bookmarks (his wish, 20 December 2026): Chromium builds them
+// from the page's headings, nested by level, so a PDF reader's bookmark panel moves around the PDF as
+// the outline moves around the document. (It needs the PDF's structure, hence the tagged PDF.)
+const OUTLINE = { generateTaggedPDF: true, generateDocumentOutline: true };
+
 // 2.5 cm, in inches (what Electron's printing takes)
 const MARGIN = 2.5 / 2.54;
 
@@ -26,10 +31,10 @@ async function pdfOf({ html, word, title }) {
     const payload = word ? { word: Buffer.from(word).toString('base64'), title } : { html, title };
     await win.webContents.executeJavaScript(`window.render(${JSON.stringify(payload)})`, true);
     if (word) {
-      const bytes = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+      const bytes = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 }, ...OUTLINE });
       return { bytes, pages: pageCount(bytes) };
     }
-    const base = { pageSize: 'A4', printBackground: true, margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN } };
+    const base = { pageSize: 'A4', printBackground: true, margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN }, ...OUTLINE };
     let bytes = await win.webContents.printToPDF(base);
     const pages = pageCount(bytes);
     // more than one page: printed again, with the page numbers

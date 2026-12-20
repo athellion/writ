@@ -111,6 +111,19 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
   underneath (counts, outline, title), and shows the view only while nothing is unsaved (it draws the
   file from disk, `doc:original`). In the view: outline jumps only (`readonly`), find without replace,
   no Save, Export as PDF prints the view; pages dimmed to 88 % at night.
+- **The Word view drawn as Word lays it out** (0.3.3, from his budget document and Word's PDF of it):
+  `renderWord()` changes a copy in memory before docx-preview draws it, and the drawing after:
+  page-number fields (PAGE, NUMPAGES) marked and given each page's own number (docx-preview showed
+  the number Word saved); Word's "a page started here" notes dropped where the page had broken already
+  (a page break, or a heading set to start a new page: docx-preview broke twice, an empty page each
+  time); lines spaced as Word spaces them (the document's own default size and face, Word's "multiple"
+  spacing × 1.15, each paragraph the size of its first words, empty paragraphs one line of their own
+  spacing, a cell's borders inside its margins); empty leftovers at the foot of a page removed; a page
+  a few pixels long lets its last line into the foot margin (up to 12 px). The outline finds headings
+  among the file's heading styles first (`data-headings`), since contents lists and table cells hold
+  the same words; the headings are marked `role="heading"` with their levels for the PDF's bookmarks.
+- **PDF bookmarks** (0.3.3, his wish): `generateTaggedPDF` + `generateDocumentOutline` in printToPDF,
+  from the headings, nested by level, in both kinds of export.
 - **Pictures** (0.3.0): TipTap's Image, block, `allowBase64`, resizable by its corners (aspect kept);
   kept in the document as data: addresses; read from Word at the size Word showed them (each drawing's
   `wp:extent`, in order); written as Word's own pictures (docx `ImageRun`), never wider than 605 px
@@ -142,7 +155,9 @@ The e2e test skips the Save/Open boxes (`WRIT_SAVE_AS`, `WRIT_OPEN`, and `WRIT_P
 picture) and uses `tests/fixtures/word-like.docx` (made with python-docx, which writes Word's own
 template, plus a tracked change); stage3 uses `formatted.docx` (a board letter: its own font, a blue
 centred title, red words, a picture, a shaded table, header and footer, a page break) and `plain.docx`.
-The stage 3 test needs poppler's pdfinfo, pdftotext, pdfimages and pdftoppm.
+The stage 3 test needs poppler's pdfinfo, pdftotext, pdfimages and pdftoppm, and Python's pypdf (the
+bookmarks); `fields.docx` holds a contents list and a table cell with the headings' words, Word's page
+fields, page breaks Word noted twice, 9 pt table words and a half-line spacer.
 Screenshots in `/tmp/writ-shots/`; look at them.
 
 ## How Bjørnar works

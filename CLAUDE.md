@@ -47,7 +47,7 @@ src/lib/editor.js        the document editor: TipTap 3 (ProseMirror, tables from
                          createDocEditor() wraps it in the handles the page uses
 src/lib/mdeditor.js      Markdown mode: CodeMirror 6 over the file's text; the marks hidden (atomic, the
                          cursor steps over them, never rests before a line's mark), bullets, boxes,
-                         tables drawn (their lines shown while the cursor is in one), folds, find;
+                         tables always drawn and written in cell by cell (0.3.2), folds, find;
                          the buttons write the marks; createMdEditor() gives the same handles
 src/lib/convert.js       only when asked: editor JSON → Markdown (Save as .md; says what's lost) and
                          Markdown → HTML for the document editor (marked; Save as .docx, Export)
@@ -74,6 +74,19 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
   measure margins on block widgets, and clicks below would land on the wrong line.
 - Tables: Word tables in and out (header row = Word's header row, `tableHeader` only when true);
   GFM tables in Markdown.
+- **Markdown tables (0.3.2, his decision):** never shown as lines. Each cell of the drawn table is an
+  editing box of its own (`contenteditable` inside CodeMirror's block widget, which CodeMirror leaves
+  alone); a change is written straight into that cell's place in its line (`writeCell`: only the
+  cell's words change, the line's spacing kept). Rows and columns from the Table button rewrite the
+  table as `| a | b |` (`tableEdit`). Tab, Enter and the arrows move between cells and in and out;
+  CodeMirror's arrows, Backspace and Delete next to a table go into it (it would step over it, or
+  join a line onto its last row). Ctrl+A, Z, Y, B, I and Shift+X are handled in the cell. The
+  widget keeps its boxes while the table's shape is the same (`updateDOM`), so the cursor stays put.
+- **The outline's width** (0.3.2): its edge is dragged (180 px to 640 px, at most half the window),
+  double-click puts it back to 248; kept in the settings (`outlineWidth`).
+- **Dark pages in the Word view** (0.3.2): at night the pages are turned dark by a CSS filter
+  (inverted, hue turned back, contrast 0.72), pictures turned back again so they look as they are;
+  "Pages: dark / as printed" in the view's bar (`darkPages`, on by default).
 - Any change marks the document unsaved at once; the exact comparison runs after typing stops. The
   "as opened" snapshot is taken only after the document editor has settled (`baseline()` →
   `settle()`): TipTap adds an empty paragraph after a last list, heading or table on its first

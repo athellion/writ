@@ -8,8 +8,11 @@
   // page talks to either through the same handles (`doc.active()`, `doc.run('bold')`, `doc.outline()`…).
   import { onMount, tick } from 'svelte';
   import { createDocEditor, createEditor } from './lib/editor.js';
-  import { createMdEditor } from './lib/mdeditor.js';
+  import { createMdEditor, pictureUrl } from './lib/mdeditor.js';
   import { toMarkdown, fromMarkdown } from './lib/convert.js';
+  import { isPicture, readPicture } from './lib/pictures.js';
+  import { renderWord, wordHeadings } from './lib/wordview.js';
+  import { createViewFinder } from './lib/viewfind.js';
   import Mark from './components/Mark.svelte';
   import Outline from './components/Outline.svelte';
   import FindBar from './components/FindBar.svelte';
@@ -29,6 +32,14 @@
   let left = $state([]); // what the file had that Writ couldn't bring in
   let leftShown = $state(true);
   let form = $state({ encodingLabel: 'UTF-8', eolLabel: 'Windows (CRLF)' }); // a Markdown file's own form
+  let base = null; // the document's folder as a file address (a Markdown document's pictures are found from there)
+  // The "as Word" view (0.3.0): a Word file shown as Word lays it out, read only. A file with formatting
+  // of its own opens in it (his rule); Edit (Ctrl+E) goes to Writ's own page.
+  let view = $state(null); // null, or 'word'
+  let viewHost = $state();
+  let viewFind = $state.raw(null); // find, over the view's pages
+  let viewPages = $state(0);
+  let focusMode = $state(false); // focus mode: nothing but the writing, the window filling the screen
   let plain = $state(false); // Markdown mode: showing the plain text
   let settings = $state({ theme: 'system', outline: true, dark: false });
   let version = $state('');
@@ -112,9 +123,9 @@
     host.innerHTML = '';
     kind = k;
     plain = false;
-    const hooks = { onChange: changed, onSelection: refresh, onTransaction: tools, onLinkKey: openLink, onFindKey: (r) => openFind(r), onOpenLink: (href) => writ.openLink(href) };
-    doc = k === 'md' ? createMdEditor(host, { text: content, ...hooks }) : createDocEditor(host, { html: content, ...hooks });
-    window.__writ = { doc, kind: () => kind, html: () => doc.html?.(), json: () => doc.json?.(), text: () => doc.text?.() }; // (for the tests)
+    const hooks = { onChange: changed, onSelection: refresh, onTransaction: tools, onLinkKey: openLink, onFindKey: (r) => openFind(r), onOpenLink: (href) => writ.openLink(href), onDropFiles: dropOnMarkdown };
+    doc = k === 'md' ? createMdEditor(host, { text: content, base, ...hooks }) : createDocEditor(host, { html: content, ...hooks });
+    window.__writ = { doc, kind: () => kind, view: () => view, html: () => doc.html?.(), json: () => doc.json?.(), text: () => doc.text?.() }; // (for the tests)
   }
 
   onMount(async () => {
@@ -123,6 +134,7 @@
     path = d.path;
     left = d.left || [];
     form = d.form;
+    base = d.base;
     settings = d.settings;
     version = d.version;
     look(settings);
@@ -131,6 +143,8 @@
     baseline();
     refresh();
     document.title = name;
+    // a Word file with formatting of its own opens as Word lays it out (drawn before the window shows)
+    if (d.kind === 'docx' && d.formatted && d.path) await showWord(true);
     // the document is in: the window can be shown. Said at once, not after an animation frame:
     // Electron holds frames back in a hidden window, so that signal came late or not at all (0.2.3).
     await tick();
@@ -152,13 +166,126 @@
       dirty = false;
       left = l;
       refresh();
+      if (view) showWord(true);
       say('Updated: the file was changed by another program');
     } else disk = { content, left: l };
   });
+  writ.onFocusMode((on) => {
+    focusMode = on;
+  });
+
+  // ---------- the "as Word" view ----------
+  // Draws the Word file as it is on disk. Only while nothing is unsaved: the view shows the file, not
+  // what's been written since.
+  const canShowWord = () => kind === 'docx' && !!path && /\.docx$/i.test(path) && !dirty;
+  async function showWord(quiet = false) {
+    menuOpen = false;
+    if (!canShowWord()) {
+      if (!quiet) say(dirty ? 'Save first: the Word view shows the file as it is saved' : 'The Word view is for saved Word documents', 3200);
+      return;
+    }
+    const bytes = await writ.original();
+    if (!bytes) return;
+    finding = null;
+    view = 'word';
+    await tick();
+    try {
+      const pages = await renderWord(bytes, viewHost);
+      viewPages = pages.length;
+      viewFind = createViewFinder(viewHost);
+    } catch (e) {
+      view = null;
+      say(`It can’t be shown as Word lays it out: ${e.message}`, 4000);
+    }
+  }
+  function editHere() {
+    menuOpen = false;
+    finding = null;
+    view = null;
+    viewFind = null;
+    if (viewHost) viewHost.innerHTML = '';
+    leftShown = true;
+    doc.focus('start');
+    refresh();
+  }
+  const toggleView = () => (view ? editHere() : showWord());
+  // the outline in the view: a heading takes you to it on the drawn pages
+  function jumpInView(pos) {
+    const i = heads.findIndex((h) => h.pos === pos);
+    const el = wordHeadings(viewHost, heads.map((h) => h.text))[i];
+    el?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+
+  // A Markdown document's pictures, written relative to its folder, as addresses the page can show.
+  function withPictures(html) {
+    const dom = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+    for (const img of dom.querySelectorAll('img')) {
+      const url = pictureUrl(img.getAttribute('src'), base);
+      if (url) img.setAttribute('src', url);
+      else img.remove();
+    }
+    return dom.body.firstChild.innerHTML;
+  }
+
+  // ---------- Export as PDF ----------
+  // The document on A4 as it is on the sheet (in the Word view: as Word laid it out). Pictures in a
+  // Markdown document are found from its folder.
+  async function exportPdf() {
+    menuOpen = false;
+    let html = '';
+    if (!view) html = kind === 'md' ? withPictures(fromMarkdown(doc.text())) : doc.html();
+    say('Making the PDF…', 8000);
+    const r = await writ.exportPdf({ html, word: view === 'word', title: doc.title() || name.replace(/\.[^.]+$/, '') });
+    if (r.ok) say(`Exported: ${r.name}${r.pages ? ` (${r.pages} ${r.pages === 1 ? 'page' : 'pages'})` : ''}`, 3000);
+    else if (r.error) say(`No PDF: ${r.error}`, 5000);
+    else toast = null;
+  }
+
+  // ---------- pictures ----------
+  // the Picture button: one picture from a file, where the cursor is
+  async function pickPicture() {
+    const p = await writ.pickPicture();
+    if (!p?.ok) {
+      if (p?.error) say(`Not put in: ${p.error}`, 4000);
+      doc.focus();
+      return;
+    }
+    if (kind === 'md') doc.insertPicture({ src: p.address, alt: p.name });
+    else {
+      try {
+        doc.insertPicture(await readPicture(new File([p.bytes], p.name, { type: p.mime })));
+      } catch {
+        say('That file isn’t a picture Writ can show', 3000);
+      }
+    }
+    refresh();
+  }
+  // files dropped on a Markdown document: pictures go in as "![…](…)", anything else opens
+  async function dropOnMarkdown(files) {
+    const pics = files.filter(isPicture);
+    if (pics.length) for (const p of await writ.pictureAddresses(pics)) doc.insertPicture({ src: p.address, alt: p.name });
+    const rest = files.filter((f) => !isPicture(f));
+    if (rest.length) writ.dropFiles(rest);
+  }
+
+  // ---------- focus mode ----------
+  // Nothing but the writing: the window fills the screen, the bars and the outline step away. Esc (or
+  // F11 again) brings everything back.
+  async function toggleFocus() {
+    menuOpen = false;
+    focusMode = await writ.setFocusMode(!focusMode);
+    if (focusMode) say('Focus mode: Esc to leave', 2400);
+    doc?.focus();
+  }
 
   // ---------- saving ----------
   async function save(as = false, force = false) {
     menuOpen = false;
+    // the Word view shows the file as it is: there's nothing to save until it's edited
+    if (view) {
+      say('Nothing to save: this is the file as it is. Edit (Ctrl+E) to write in it.', 3200);
+      return false;
+    }
     // the original had things Writ couldn't bring in: saving over it would lose them, so ask first
     if (!as && !force && path && left.length) {
       overwrite = true;
@@ -176,6 +303,10 @@
     name = r.name;
     path = r.path;
     if (r.form) form = r.form;
+    if (r.base !== undefined && r.base !== base) {
+      base = r.base;
+      doc.setBase?.(base);
+    }
     left = [];
     document.title = name;
     say(r.changed ? 'Saved — as UTF-8, since some characters need it' : 'Saved', r.changed ? 4000 : 1400);
@@ -215,7 +346,7 @@
   // The document editor's JSON for some Markdown text (read by a hidden document editor).
   function jsonOf(text) {
     const el = document.createElement('div');
-    const e = createEditor(el, { html: fromMarkdown(text) });
+    const e = createEditor(el, { html: withPictures(fromMarkdown(text)) });
     const json = e.getJSON();
     e.destroy();
     return json;
@@ -224,6 +355,7 @@
   // as the other kind ("Save as .md" / "Save as .docx", his decision), after saying what won't come along.
   function toggleMode() {
     menuOpen = false;
+    if (view) return say('Edit (Ctrl+E) first: the Word view shows the file as it is', 3200);
     const to = kind === 'md' ? 'docx' : 'md';
     const lost = to === 'md' ? toMarkdown(doc.json()).lost : [];
     const empty = !doc.title() && !path;
@@ -233,7 +365,8 @@
   async function switchNow(to) {
     const was = switching;
     switching = null;
-    const content = to === 'md' ? toMarkdown(doc.json()).text : fromMarkdown(doc.text());
+    // (a Markdown document's pictures, found from its folder, come along into the document editor)
+    const content = to === 'md' ? toMarkdown(doc.json()).text : withPictures(fromMarkdown(doc.text()));
     const blank = !doc.title();
     if (path) {
       // saved as the other kind; the window then holds the new file
@@ -242,6 +375,7 @@
         if (r.error) say(`Not saved: ${r.error}`, 5000);
         return;
       }
+      base = r.base ?? base;
       mount(to, content);
       baseline();
       dirty = false;
@@ -328,7 +462,8 @@
   // ---------- find ----------
   function openFind(replace = false) {
     menuOpen = false;
-    finding = { replace, seed: doc.selectedText().slice(0, 80), at: Date.now() };
+    const seed = view ? String(getSelection() || '').slice(0, 80) : doc.selectedText().slice(0, 80);
+    finding = { replace: replace && !view, seed, at: Date.now() };
   }
 
   // ---------- keys ----------
@@ -338,6 +473,11 @@
       if (e.key === 'Escape') overwrite ? overwriteAnswer('cancel') : switching ? (switching = null) : closeAnswer('cancel');
       return;
     }
+    if (e.key === 'F11') {
+      e.preventDefault();
+      toggleFocus();
+      return;
+    }
     if (e.key === 'Escape' && (menuOpen || showSettings || showShortcuts || linking || finding || tableMenu)) {
       // one thing at a time: the topmost closes first
       if (menuOpen || showSettings || showShortcuts || linking || tableMenu) {
@@ -345,6 +485,10 @@
         linking = null;
       } else finding = null;
       doc?.focus();
+      return;
+    }
+    if (e.key === 'Escape' && focusMode) {
+      toggleFocus();
       return;
     }
     if (!mod || e.defaultPrevented) return; // (keys the editor has already handled)
@@ -360,6 +504,8 @@
     else if (k === '/') { e.preventDefault(); openShortcuts(); }
     else if (k === 'f') { e.preventDefault(); openFind(false); }
     else if (k === 'h') { e.preventDefault(); openFind(true); }
+    else if (k === 'e' && e.shiftKey) { e.preventDefault(); exportPdf(); }
+    else if (k === 'e') { e.preventDefault(); toggleView(); }
     else if (k === 'm' && e.shiftKey) { e.preventDefault(); togglePlain(); }
     else if (k === 'm') { e.preventDefault(); toggleMode(); }
   }
@@ -369,12 +515,21 @@
     zoom = Math.max(50, Math.min(200, zoom + (e.deltaY < 0 ? 10 : -10)));
   }
   function drop(e) {
-    if (!e.dataTransfer?.files?.length) return;
+    if (!e.dataTransfer?.files?.length || e.defaultPrevented) return; // (the editor took it: a picture)
     e.preventDefault();
-    writ.dropFiles([...e.dataTransfer.files]);
+    const files = [...e.dataTransfer.files];
+    // a picture dropped beside the sheet goes in at the cursor; other files open as documents
+    const pics = files.filter(isPicture);
+    if (pics.length && !view) {
+      if (kind === 'md') dropOnMarkdown(pics);
+      else Promise.all(pics.map(readPicture)).then((ps) => ps.forEach((p) => doc.insertPicture(p))).catch(() => {});
+    }
+    const rest = files.filter((f) => !isPicture(f));
+    if (rest.length) writ.dropFiles(rest);
   }
   // a click on the desk around the sheet puts the cursor in the document
   function deskClick(e) {
+    if (view) return;
     if (e.target === desk || e.target.classList?.contains('sheet')) {
       e.preventDefault();
       const r = host.getBoundingClientRect();
@@ -404,10 +559,13 @@
 
 <svelte:window onkeydown={key} onwheel={wheel} ondragover={(e) => e.preventDefault()} ondrop={drop} />
 
-<div class="app">
+<div class="app" class:focus={focusMode}>
   <header class="top">
     <span class="mark"><Mark size={18} /></span>
     <span class="name" title={path || 'Not saved yet'}>{name}{#if dirty}<span class="dot" title="Not saved">•</span>{/if}</span>
+    {#if view}
+      <button class="kind on" title="Shown as Word lays it out: its own fonts, colours and pages. Read only. Click (or Ctrl+E) to write in it on Writ’s own page." onclick={editHere}>As Word</button>
+    {/if}
     {#if kind === 'md'}
       <button class="kind" class:on={plain} title={plain ? 'Showing the plain text of the file. Click (or Ctrl+Shift+M) to show it formatted again.' : 'Markdown mode: the text is the file, drawn as it reads. Click (or Ctrl+Shift+M) to see the plain text.'} onclick={togglePlain}>{plain ? 'Plain text' : 'Markdown'}</button>
     {/if}
@@ -420,7 +578,13 @@
     </button>
   </header>
 
-  <div class="tools" class:off={plain} role="toolbar" aria-label="Formatting">
+  {#if view}
+    <div class="viewbar">
+      <span>As laid out in Word{viewPages ? ` · ${viewPages} ${viewPages === 1 ? 'page' : 'pages'}` : ''} · read only</span>
+      <button class="btn small primary" title="Write in it on Writ’s own page (Ctrl+E)" onclick={editHere}>Edit</button>
+    </div>
+  {/if}
+  <div class="tools" class:off={plain} role="toolbar" aria-label="Formatting" hidden={!!view}>
     <select class="style" title="Paragraph style" aria-label="Paragraph style" value={active.style} disabled={plain} onchange={(e) => setStyle(e.currentTarget.value)}>
       <option value="p">Text</option>
       <option value="h1">Heading 1</option>
@@ -451,6 +615,9 @@
     </button>
     <button class="tool" class:on={active.table} disabled={plain || (active.table && kind === 'md')} title={active.table ? (kind === 'md' ? 'In a table: its lines are shown while the cursor is in it' : 'Rows and columns') : 'Table'} aria-label="Table" aria-pressed={!!active.table} aria-expanded={tableMenu} onclick={tableButton}>
       <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M3.5 10h17M3.5 14.5h17M9.5 5v14M15 5v14" stroke="currentColor" stroke-width="1.4" /></svg>
+    </button>
+    <button class="tool" disabled={plain} title={kind === 'md' ? 'Picture: written as ![name](where), shown as the picture' : 'Picture (or paste or drop one in)'} aria-label="Picture" onclick={pickPicture}>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="9" cy="10" r="1.7" fill="currentColor" /><path d="M4.5 17.5l4.8-4.6 3.2 3 3.1-2.9 3.9 3.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </button>
     <span class="sep"></span>
     <button class="tool" disabled={!active.undo} title="Undo (Ctrl+Z)" aria-label="Undo" onclick={() => run('undo')}>
@@ -489,16 +656,25 @@
     <div class="menu" role="menu">
       <button role="menuitem" onclick={menuItem(() => writ.newDoc())}>New document <kbd>Ctrl+N</kbd></button>
       <button role="menuitem" onclick={menuItem(() => writ.open())}>Open… <kbd>Ctrl+O</kbd></button>
-      <button role="menuitem" onclick={() => save(false)}>Save <kbd>Ctrl+S</kbd></button>
-      <button role="menuitem" onclick={() => save(true)}>Save as… <kbd>Ctrl+Shift+S</kbd></button>
+      {#if !view}
+        <button role="menuitem" onclick={() => save(false)}>Save <kbd>Ctrl+S</kbd></button>
+        <button role="menuitem" onclick={() => save(true)}>Save as… <kbd>Ctrl+Shift+S</kbd></button>
+      {/if}
+      <button role="menuitem" onclick={exportPdf}>Export as PDF… <kbd>Ctrl+Shift+E</kbd></button>
       {#if kind === 'md'}<button role="menuitem" onclick={exportDocx}>Export as a Word document…</button>{/if}
       <hr />
+      {#if view}
+        <button role="menuitem" onclick={editHere}>Edit in Writ <kbd>Ctrl+E</kbd></button>
+      {:else if kind === 'docx' && path}
+        <button role="menuitem" disabled={dirty} title={dirty ? 'Save first: it shows the file as it is saved' : ''} onclick={() => showWord()}>Show as laid out in Word <kbd>Ctrl+E</kbd></button>
+      {/if}
       <button role="menuitem" onclick={toggleMode}>Markdown mode <span class="tick">{kind === 'md' ? '✓' : ''}</span><kbd>Ctrl+M</kbd></button>
       {#if kind === 'md'}<button role="menuitem" onclick={togglePlain}>Show plain text <span class="tick">{plain ? '✓' : ''}</span><kbd>Ctrl+Shift+M</kbd></button>{/if}
       <button role="menuitem" onclick={menuItem(toggleOutline)}>Outline <span class="tick">{settings.outline ? '✓' : ''}</span><kbd>Ctrl+\</kbd></button>
+      <button role="menuitem" onclick={toggleFocus}>Focus mode <span class="tick">{focusMode ? '✓' : ''}</span><kbd>F11</kbd></button>
       <hr />
       <button role="menuitem" onclick={() => openFind(false)}>Find <kbd>Ctrl+F</kbd></button>
-      <button role="menuitem" onclick={() => openFind(true)}>Find and replace <kbd>Ctrl+H</kbd></button>
+      {#if !view}<button role="menuitem" onclick={() => openFind(true)}>Find and replace <kbd>Ctrl+H</kbd></button>{/if}
       {#if path}<button role="menuitem" onclick={menuItem(() => writ.showInFolder())}>Show in folder</button>{/if}
       <hr />
       <button role="menuitem" onclick={openShortcuts}>Keyboard shortcuts <kbd>Ctrl+/</kbd></button>
@@ -506,7 +682,7 @@
     </div>
   {/if}
 
-  {#if left.length && leftShown}
+  {#if left.length && leftShown && !view}
     <div class="notice">
       <span>This document has {list(left)}, which Writ can’t show yet. The file itself is untouched; saving over it would leave them out, so Save as keeps the original safe.</span>
       <button class="btn small" onclick={() => save(true)}>Save as a copy…</button>
@@ -523,27 +699,31 @@
 
   <div class="body">
     {#if settings.outline}
-      <Outline {heads} {here} onjump={(pos) => doc.goTo(pos)} onfold={(pos) => (doc.toggleFold(pos), refresh())} onmove={(from, to) => (doc.moveSection(from, to), refresh())} />
+      <Outline {heads} here={view ? null : here} readonly={!!view} onjump={(pos) => (view ? jumpInView(pos) : doc.goTo(pos))} onfold={(pos) => (doc.toggleFold(pos), refresh())} onmove={(from, to) => (doc.moveSection(from, to), refresh())} />
     {/if}
     <div class="desk" bind:this={desk} onmousedown={deskClick} role="presentation">
       {#if finding}
         {#key finding.at}
-          <FindBar {doc} replace={finding.replace} seed={finding.seed} onclose={() => ((finding = null), doc.focus())} />
+          <FindBar doc={view ? viewFind : doc} replace={finding.replace} seed={finding.seed} onclose={() => ((finding = null), !view && doc.focus())} />
         {/key}
       {/if}
-      <div class="sheet" class:md={kind === 'md'} class:plain style:zoom={zoom / 100}>
+      <div class="sheet" class:md={kind === 'md'} class:plain style:zoom={zoom / 100} hidden={!!view}>
         <div class="text" bind:this={host}></div>
       </div>
+      <!-- the "as Word" view: the file's own pages, drawn by docx-preview (lib/wordview.js) -->
+      <div class="wordview" bind:this={viewHost} style:zoom={zoom / 100} hidden={!view}></div>
     </div>
   </div>
 
   <footer class="status">
     <span>{plural(count.words, 'word', 'words')}</span>
-    {#if count.section != null}<span class="sep">·</span><span title="Words in the section the cursor is in, from its heading to the next heading of the same or a higher level">{plural(count.section, 'word', 'words')} in this section</span>{/if}
+    {#if count.section != null && !view}<span class="sep">·</span><span title="Words in the section the cursor is in, from its heading to the next heading of the same or a higher level">{plural(count.section, 'word', 'words')} in this section</span>{/if}
     {#if count.chosen}<span class="sep">·</span><span>{plural(count.chosen, 'word', 'words')} chosen</span>{/if}
     <span class="gap"></span>
     {#if zoom !== 100}<button class="zoom" title="Back to 100 % (Ctrl+0)" onclick={() => (zoom = 100)}>{zoom} %</button><span class="sep">·</span>{/if}
-    {#if kind === 'md'}
+    {#if view}
+      <span title="A Word document, shown as Word lays it out">Word document</span><span class="sep">·</span><span>as laid out in Word, read only</span>
+    {:else if kind === 'md'}
       <span title="A Markdown document: the text is the file">Markdown</span><span class="sep">·</span>
       <span title="How the file's letters are stored">{form.encodingLabel}</span><span class="sep">·</span>
       <span title="How lines end in the file">{form.eolLabel}</span>
@@ -811,6 +991,56 @@
     opacity: 0.45;
   }
 
+  /* ---------- the "as Word" view ---------- */
+  .viewbar {
+    flex: none;
+    height: 42px;
+    padding: 0 12px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--line);
+  }
+  .wordview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  /* docx-preview's own grey surround goes; its pages lie on Writ's desk like the sheet */
+  .wordview :global(.docx-wrapper) {
+    background: none;
+    padding: 0;
+    align-items: center;
+  }
+  .wordview :global(.docx-wrapper > section.docx) {
+    box-shadow: var(--sheet-shadow);
+    margin-bottom: 28px;
+    border-radius: 2px;
+  }
+  /* at night the pages stay the file's own white, a little dimmed */
+  :global([data-theme='dark']) .wordview :global(section.docx) {
+    filter: brightness(0.88);
+  }
+
+  /* ---------- focus mode: nothing but the writing ---------- */
+  .app.focus .top,
+  .app.focus .tools,
+  .app.focus .viewbar,
+  .app.focus .status,
+  .app.focus .notice,
+  .app.focus :global(.outline) {
+    display: none;
+  }
+  .app.focus .desk {
+    padding-top: 9vh;
+  }
+  .app.focus .sheet {
+    box-shadow: none;
+  }
+
   /* ---------- the menu ---------- */
   .scrim {
     position: fixed;
@@ -840,8 +1070,11 @@
     border-radius: 6px;
     text-align: left;
   }
-  .menu button:hover {
+  .menu button:hover:not(:disabled) {
     background: var(--surface-2);
+  }
+  .menu button:disabled {
+    opacity: 0.45;
   }
   .menu kbd,
   .menu .tick {

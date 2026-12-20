@@ -207,14 +207,20 @@ const sha = (f) => crypto.createHash('sha1').update(fs.readFileSync(f)).digest('
   await wait(1200);
   const ww = (await app.windows()).find((x) => x !== w && !x.isClosed());
   watch(ww);
-  await ww.waitForSelector('.ProseMirror');
+  await ww.waitForSelector('.ProseMirror', { state: 'attached' });
+  await wait(600);
   await ww.setViewportSize({ width: 1280, height: 860 });
+  // (with its formatting of its own it opens as Word lays it out, 0.3.0; Edit goes to Writ's page)
+  check('a Word document with formatting of its own opens as Word lays it out', (await ww.evaluate(() => window.__writ.view())) === 'word');
+  await ww.locator('.viewbar .btn', { hasText: 'Edit' }).click();
+  await wait(300);
   const wh = await ww.evaluate(() => window.__writ.html());
   check('a Word document opens with its headings, lists, bold and italic', /<h1>Årsmøte 2026<\/h1>/.test(wh) && /<h2>Økonomi<\/h2>/.test(wh) && /<strong>Skårerløkka<\/strong>/.test(wh) && /<em>årsmøte<\/em>/.test(wh) && /<ol><li><p>Ett/.test(wh), wh);
   check('…a Word heading 4 comes in as a heading 3', /<h3>Detaljer<\/h3>/.test(wh));
   check('…a table comes in as a table', /<table/.test(wh) && /<p>Strøm<\/p><\/td>/.test(wh) && /1200/.test(wh), wh);
   const notice = await ww.locator('.notice').innerText();
-  check('…and Writ says plainly what it couldn\'t bring in (tables aren\'t on the list any more)', !/tables/.test(notice) && /pictures/.test(notice) && /comments/.test(notice) && /tracked changes/.test(notice) && /headers and footers/.test(notice), notice);
+  check('…its picture comes in too', /<img[^>]*src="data:image\/png;base64,/.test(wh));
+  check('…and Writ says plainly what it couldn\'t bring in (tables and pictures aren\'t on the list any more)', !/tables/.test(notice) && !/pictures/.test(notice) && /comments/.test(notice) && /tracked changes/.test(notice) && /headers and footers/.test(notice), notice);
   await ww.screenshot({ path: `${shots}/06-word-document.png` });
   await ww.locator('.writ-doc h2').first().click();
   await ww.keyboard.press('End');

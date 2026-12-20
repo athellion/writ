@@ -1,0 +1,56 @@
+/* The printed page (Export as PDF). The document's own look comes from styles.css (.writ-doc), always
+   in daylight colours; the page itself is A4 with 2.5 cm margins, set when printing (pdf.cjs). */
+html,
+body,
+#page {
+  height: auto;
+  overflow: visible;
+  background: #fff;
+}
+:root {
+  --paper: #fff;
+}
+.writ-doc {
+  white-space: pre-wrap;
+}
+/* a heading stays with what follows it; pictures, table rows and checklist items aren't cut in two */
+.writ-doc h1,
+.writ-doc h2,
+.writ-doc h3 {
+  break-after: avoid;
+}
+.writ-doc img,
+.writ-doc tr,
+.writ-doc li,
+.writ-doc blockquote {
+  break-inside: avoid;
+}
+.writ-doc a {
+  text-decoration-color: currentColor;
+}
+.writ-doc img {
+  max-width: 100%;
+  height: auto;
+}
+.writ-doc .tableWrapper {
+  overflow: visible;
+}
+
+/* a Word file as Word laid it out: each of its pages is a printed page */
+body.word,
+body.word #page {
+  margin: 0;
+}
+body.word .docx-wrapper {
+  background: none !important;
+  padding: 0 !important;
+  display: block !important;
+}
+body.word section.docx {
+  box-shadow: none !important;
+  margin: 0 !important;
+  break-after: page;
+}
+body.word section.docx:last-child {
+  break-after: auto;
+}

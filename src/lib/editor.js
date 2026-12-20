@@ -14,7 +14,9 @@ import Strike from '@tiptap/extension-strike';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extensions';
 import { TableKit } from '@tiptap/extension-table';
+import Image from '@tiptap/extension-image';
 import { countWords } from './words.js';
+import { isPicture, readPicture } from './pictures.js';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
@@ -191,6 +193,13 @@ export function createEditor(element, { html = '', onChange, onSelection, onTran
       TaskList,
       TaskItem.configure({ nested: true }),
       TableKit.configure({ table: { resizable: false, HTMLAttributes: { class: 'writ-table' } } }),
+      // pictures: a block of their own, kept in the document, made smaller or larger by a corner
+      Image.configure({
+        inline: false,
+        allowBase64: true,
+        HTMLAttributes: { class: 'writ-picture' },
+        resize: { enabled: true, directions: ['bottom-right', 'bottom-left', 'top-right', 'top-left'], minWidth: 32, minHeight: 24, alwaysPreserveAspectRatio: true },
+      }),
       Placeholder.configure({ placeholder, showOnlyWhenEditable: true, showOnlyCurrent: true }),
       Folding,
       Find,
@@ -199,6 +208,22 @@ export function createEditor(element, { html = '', onChange, onSelection, onTran
     content: html,
     editorProps: {
       attributes: { class: 'writ-doc', spellcheck: 'false' },
+      // a picture pasted or dropped in goes into the document (a picture file dropped anywhere else on
+      // the window opens nothing: see App.svelte)
+      handlePaste(view, event) {
+        const files = [...(event.clipboardData?.files || [])].filter(isPicture);
+        if (!files.length) return false;
+        insertPictures(editor, files, view.state.selection.from);
+        return true;
+      },
+      handleDrop(view, event, _slice, moved) {
+        const files = [...(event.dataTransfer?.files || [])].filter(isPicture);
+        if (moved || !files.length) return false;
+        event.preventDefault();
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        insertPictures(editor, files, at ? at.pos : view.state.selection.from);
+        return true;
+      },
       // Ctrl+click on a link opens it in the browser (a plain click just places the cursor, for editing)
       handleClick(view, pos, event) {
         if (!(event.ctrlKey || event.metaKey)) return false;
@@ -218,6 +243,17 @@ export function createEditor(element, { html = '', onChange, onSelection, onTran
     },
   });
   return editor;
+}
+
+// Pictures from files, put in where the cursor (or the drop) is, one after another.
+async function insertPictures(editor, files, at) {
+  for (const f of files) {
+    try {
+      const p = await readPicture(f);
+      editor.chain().focus().insertContentAt(at, { type: 'image', attrs: { src: p.src, width: p.width, height: p.height, alt: p.alt || null } }).run();
+      at = editor.state.selection.to;
+    } catch {}
+  }
 }
 
 // ---------- the outline ----------
@@ -417,6 +453,8 @@ export function createDocEditor(element, hooks) {
     },
     removeLink: () => chain().extendMarkRange('link').unsetLink().run(),
     insertTable: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+    insertPicture: (p) => chain().insertContent({ type: 'image', attrs: { src: p.src, width: p.width, height: p.height, alt: p.alt || null } }).run(),
+    picture: () => editor.isActive('image'),
     outline: () => outline(editor),
     currentHeading: () => currentHeading(editor),
     counts: () => counts(editor),

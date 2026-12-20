@@ -9,7 +9,12 @@
 // What Writ has that Word has no direct counterpart for:
 //   - checklists: written as paragraphs starting with ☐ (open) or ☒ (done), which Writ reads back as
 //     a checklist (docx-read.cjs) and Word simply shows as the boxes.
+// Pictures (0.3.0) go in as Word's own pictures, each in a paragraph of its own, at the size they have
+// on Writ's page.
+const fs = require('fs');
+const path = require('path');
 const D = require('docx');
+const { pictureInfo, fromDataUrl, fitted } = require('./images.cjs');
 
 // The document's typeface. Georgia is on every Windows PC and every Mac, so the people the document is
 // sent to see it as it was meant; it's a calm serif close to Writ's own Literata on the screen.
@@ -151,8 +156,13 @@ function blocks(nodes = [], ctx = {}, out = [], state = { lists: 0 }) {
         }
         break;
       }
+      case 'image': {
+        const run = picture(n, state);
+        if (run) out.push(new D.Paragraph({ children: [run] }));
+        break;
+      }
       case 'table':
-        out.push(table(n));
+        out.push(table(n, state));
         // (Word needs a paragraph between two tables, or they become one)
         if (nodes[i + 1]?.type === 'table') out.push(new D.Paragraph({}));
         break;
@@ -164,10 +174,33 @@ function blocks(nodes = [], ctx = {}, out = [], state = { lists: 0 }) {
   return out;
 }
 
+// A picture: its bytes from the document itself (a data: address), or, for a Markdown document saved
+// as Word, from the file it points to (beside the Markdown file, or anywhere on the computer). A picture
+// that can't be found or isn't a kind Word takes is left out.
+function picture(n, state) {
+  const src = n.attrs?.src || '';
+  let buf = fromDataUrl(src);
+  if (!buf && (state.baseDir !== undefined || /^file:/i.test(src)) && !/^https?:/i.test(src)) {
+    try {
+      const file = /^file:/i.test(src) ? decodeURIComponent(new URL(src).pathname).replace(/^\/([A-Za-z]:)/, '$1') : path.resolve(state.baseDir || '.', decodeURIComponent(src));
+      buf = fs.readFileSync(file);
+    } catch {
+      buf = null;
+    }
+  }
+  const info = buf && pictureInfo(buf);
+  if (!info || !['png', 'jpg', 'gif', 'bmp'].includes(info.type)) {
+    state.missing = (state.missing || 0) + 1;
+    return null;
+  }
+  const size = fitted(info, n.attrs?.width, n.attrs?.height) || { width: 200, height: 150 };
+  return new D.ImageRun({ type: info.type, data: buf, transformation: size, altText: n.attrs?.alt ? { name: n.attrs.alt, description: n.attrs.alt, title: n.attrs.alt } : undefined });
+}
+
 // A table: Word's own, the full width of the page, thin lines in the paper's colour. Header cells (the
 // editor's) are on a light shade, and their row repeats at the top of each printed page.
 const LINE = { style: D.BorderStyle.SINGLE, size: 4, color: 'C9BDB5' };
-function table(n) {
+function table(n, state = {}) {
   const rows = (n.content || []).map((r) => {
     const cells = r.content || [];
     const header = cells.length > 0 && cells.every((c) => c.type === 'tableHeader');
@@ -175,7 +208,7 @@ function table(n) {
       tableHeader: header || undefined, // (written as "off" otherwise, which some readers take for a header)
       children: cells.map((c) => {
         const paras = (c.content || []).map((p) =>
-          new D.Paragraph({ children: runs(p.content), spacing: { after: 0 } }),
+          new D.Paragraph({ children: p.type === 'image' ? [picture(p, state)].filter(Boolean) : runs(p.content), spacing: { after: 0 } }),
         );
         return new D.TableCell({
           children: paras.length ? paras : [new D.Paragraph({})],
@@ -195,8 +228,9 @@ function table(n) {
 }
 
 // Turns the page's document into the bytes of a .docx file.
-async function writeDocx(json, { title } = {}) {
-  const children = blocks(json?.content || []);
+// `baseDir`: where a Markdown document's pictures are looked for (its own folder).
+async function writeDocx(json, { title, baseDir } = {}) {
+  const children = blocks(json?.content || [], {}, [], { lists: 0, baseDir });
   if (!children.length) children.push(new D.Paragraph({}));
   const doc = new D.Document({
     creator: 'Writ',

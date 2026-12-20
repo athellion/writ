@@ -62,6 +62,14 @@ export function toMarkdown(json) {
           out.push(lines.join('\n'));
           break;
         }
+        case 'image': {
+          // a picture kept inside a Word document has no file of its own for Markdown to point to; one
+          // that came from a file (a Markdown document's) is written as "![name](where)" again
+          const src = n.attrs?.src || '';
+          if (/^data:/.test(src)) lost.add('pictures (a Markdown file shows pictures from files of their own)');
+          else if (src) out.push(`${indent}![${(n.attrs?.alt || '').replace(/[[\]]/g, '')}](${src.replace(/ /g, '%20')})`);
+          break;
+        }
         case 'table': {
           const rows = (n.content || []).map((r) => (r.content || []).map((c) => (c.content || []).map((p) => inline(p.content)).join(' ').replace(/\|/g, '\\|').replace(/\n/g, ' ')));
           if (!rows.length) break;

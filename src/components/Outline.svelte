@@ -2,7 +2,8 @@
   // The outline: the document's headings, beside the page. Click one to go there; the small arrow folds
   // its section away on the page (the words stay, only out of sight); drag a heading to move it with its
   // whole section, subheadings and all.
-  let { heads = [], here = null, onjump, onfold, onmove } = $props();
+  // `readonly` (the "as Word" view): the headings only take you there; nothing folds or moves
+  let { heads = [], here = null, readonly = false, onjump, onfold, onmove } = $props();
 
   let dragging = $state(null); // the position of the heading being dragged
   let dropAt = $state(undefined); // the position it would be dropped before (null: at the end)
@@ -58,13 +59,13 @@
           class:drop-before={dropAt === h.pos && dragging !== h.pos}
           style:--d={h.level - top}
           role="listitem"
-          draggable="true"
+          draggable={readonly ? 'false' : 'true'}
           ondragstart={(e) => start(e, h)}
           ondragover={(e) => over(e, h.pos)}
           ondrop={drop}
           ondragend={end}
         >
-          <button class="tw" class:folded={h.folded} class:none={!h.hasSection} tabindex={h.hasSection ? 0 : -1} title={h.folded ? 'Show this section' : 'Fold this section away'} aria-label={h.folded ? 'Unfold' : 'Fold'} onclick={() => onfold(h.pos)}>
+          <button class="tw" class:folded={h.folded} class:none={!h.hasSection || readonly} disabled={readonly} tabindex={h.hasSection && !readonly ? 0 : -1} title={h.folded ? 'Show this section' : 'Fold this section away'} aria-label={h.folded ? 'Unfold' : 'Fold'} onclick={() => onfold(h.pos)}>
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </button>
           <button class="tx" title={h.text} onclick={() => onjump(h.pos)}>{h.text || 'Untitled heading'}</button>

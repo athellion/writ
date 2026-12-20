@@ -40,6 +40,17 @@ contextBridge.exposeInMainWorld('writ', {
   showInFolder: () => ipcRenderer.invoke('doc:showInFolder'),
   openLink: (href) => ipcRenderer.invoke('link:open', href),
   dropFiles: (files) => ipcRenderer.send('doc:drop', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
+  // pictures: one chosen from a file (its bytes, and how a Markdown document writes where it is), and
+  // where dropped picture files are, written for a Markdown document
+  pickPicture: () => ipcRenderer.invoke('pic:pick'),
+  pictureAddresses: (files) => ipcRenderer.invoke('pic:where', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
+  // Export as PDF: the document as Writ lays it out on A4 (or, in the Word view, as Word laid it out)
+  exportPdf: (opts) => ipcRenderer.invoke('doc:pdf', opts),
+  // the Word file as it is on disk, for the "as Word" view
+  original: () => ipcRenderer.invoke('doc:original'),
+  // focus mode: the window fills the screen, with nothing but the writing
+  setFocusMode: (on) => ipcRenderer.invoke('win:focus', on),
+  onFocusMode: on('focus-mode'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   onAskClose: on('doc:ask-close'),
   onDisk: on('doc:disk'),

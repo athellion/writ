@@ -11,6 +11,7 @@
       ['Ctrl+O', 'Open a document (.docx or .md)'],
       ['Ctrl+S', 'Save'],
       ['Ctrl+Shift+S', 'Save as'],
+      ['Ctrl+Shift+E', 'Export as PDF'],
       ['Ctrl+W', 'Close the document'],
     ]],
     ['Finding', [
@@ -19,6 +20,8 @@
       ['Enter / Shift+Enter', 'Next / previous match'],
     ]],
     ['Showing', [
+      ['Ctrl+E', 'A Word document: as laid out in Word, or edit it'],
+      ['F11', 'Focus mode (Esc to leave)'],
       ['Ctrl+M', 'Markdown mode on or off'],
       ['Ctrl+Shift+M', 'Markdown mode: the plain text'],
       ['Ctrl+\\', 'Show or hide the outline'],

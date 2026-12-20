@@ -11,8 +11,10 @@ const { app, BrowserWindow, ipcMain, dialog, nativeTheme, shell, Menu, screen } 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 const { readDocx } = require('./docx-read.cjs');
 const { writeDocx } = require('./docx-write.cjs');
+const { pdfOf } = require('./pdf.cjs');
 const T = require('./textfile.cjs');
 
 const E2E = !!process.env.WRIT_E2E;
@@ -46,6 +48,7 @@ const DEFAULTS = {
   bounds: null, // where the last window was (its size and place when not maximized), for the next new one
   maximized: false, // whether it was maximized: the next window opens maximized too
   lastFolder: null,
+  pictureFolder: null, // where the last picture was chosen from
 };
 let settings = { ...DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -173,6 +176,18 @@ async function readFile(file) {
   return { kind: 'docx', ...got, hash: hash(buf) };
 }
 
+// A document's folder as a file address (a Markdown document's pictures are found from there).
+const baseOf = (d) => (d.path ? pathToFileURL(path.dirname(d.path) + path.sep).href : null);
+// How a Markdown document writes where a picture is: relative to the document's own folder when it's
+// saved and the picture is on the same drive (as other Markdown programs do), else the whole path.
+function pictureAddress(d, file) {
+  if (d.path) {
+    const rel = path.relative(path.dirname(d.path), file);
+    if (rel && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
+  }
+  return file;
+}
+
 // Opens a window for a document: { file } to open a .docx, or nothing for a new, empty one.
 async function openDoc({ file = null } = {}) {
   if (file) {
@@ -197,6 +212,9 @@ async function openDoc({ file = null } = {}) {
       if (got.form) d.form = got.form;
       d.left = got.left;
       d.savedHash = got.hash;
+      // his rule: a Word file with formatting of its own opens as Word lays it out (read-only)
+      d.formatted = !!got.formatted;
+      d.why = got.why || [];
     } catch (e) {
       log('could not open', file, e.message);
       dialog.showMessageBox({ type: 'warning', message: `${path.basename(file)} couldn't be opened.`, detail: e.message, buttons: ['OK'] });
@@ -277,6 +295,12 @@ async function openDoc({ file = null } = {}) {
       saveSoon();
     });
   }
+  d.win.on('leave-full-screen', () => {
+    if (!d.focusMode) return;
+    d.focusMode = false;
+    if (isWin) d.win.setTitleBarOverlay({ color: '#00000000', symbolColor: colours().symbol, height: 40 });
+    d.win.webContents.send('focus-mode', false);
+  });
   d.win.on('maximize', () => {
     settings.maximized = true;
     saveSoon();
@@ -289,7 +313,7 @@ async function openDoc({ file = null } = {}) {
   if (process.env.WRIT_DEV_URL) d.win.loadURL(process.env.WRIT_DEV_URL);
   else d.win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   watch(d);
-  log('opened', d.path || '(new document)', d.left.length ? { left: d.left } : '');
+  log('opened', d.path || '(new document)', d.left.length ? { left: d.left } : '', d.formatted ? { 'as Word': d.why } : '');
   return d;
 }
 
@@ -333,7 +357,8 @@ async function changedOnDisk(d) {
   d.savedHash = got.hash;
   d.left = got.left;
   if (got.form && !d.dirty) d.form = got.form;
-  d.win.webContents.send('doc:disk', { html: got.html, text: got.text, left: got.left, replace: !d.dirty });
+  d.formatted = !!got.formatted;
+  d.win.webContents.send('doc:disk', { html: got.html, text: got.text, left: got.left, formatted: d.formatted, replace: !d.dirty });
 }
 
 // ---------- talking to the page ----------
@@ -348,7 +373,7 @@ ipcMain.on('doc:revealed', (e, seen) => {
 ipcMain.handle('doc:init', (e) => {
   const d = docOf(e);
   if (!d) return null;
-  return { id: d.id, path: d.path, name: nameOf(d), kind: d.kind, html: d.initial.html, text: d.initial.text, form: describeForm(d.form), left: d.left, settings: publicSettings(), version: app.getVersion() };
+  return { id: d.id, path: d.path, name: nameOf(d), kind: d.kind, html: d.initial.html, text: d.initial.text, form: describeForm(d.form), left: d.left, formatted: !!d.formatted, base: baseOf(d), settings: publicSettings(), version: app.getVersion() };
 });
 
 ipcMain.on('doc:changed', (e, dirty) => {
@@ -369,6 +394,7 @@ function suggestName(title) {
 const KINDS = {
   docx: { ext: 'docx', filter: { name: 'Word document', extensions: ['docx'] } },
   md: { ext: 'md', filter: { name: 'Markdown document', extensions: ['md'] } },
+  pdf: { ext: 'pdf', filter: { name: 'PDF', extensions: ['pdf'] } },
 };
 async function askWhere(d, kind, title, copy) {
   const k = KINDS[kind];
@@ -378,7 +404,7 @@ async function askWhere(d, kind, title, copy) {
     ? { canceled: false, filePath: path.join(process.env.WRIT_SAVE_AS, `${base}.${k.ext}`) }
     : await dialog.showSaveDialog(d.win, { title: copy ? 'Save as' : 'Save', defaultPath: path.join(dir, `${base}.${k.ext}`), filters: [k.filter] });
   if (r.canceled || !r.filePath) return null;
-  const ok = kind === 'md' ? isMd(r.filePath) : isDocx(r.filePath);
+  const ok = kind === 'md' ? isMd(r.filePath) : kind === 'pdf' ? /\.pdf$/i.test(r.filePath) : isDocx(r.filePath);
   return ok ? r.filePath : `${r.filePath}.${k.ext}`;
 }
 ipcMain.handle('doc:save', async (e, { kind = 'docx', json, text, as, title }) => {
@@ -397,7 +423,7 @@ ipcMain.handle('doc:save', async (e, { kind = 'docx', json, text, as, title }) =
       bytes = out.bytes;
       d.form = out.form;
       changed = out.changed;
-    } else bytes = await writeDocx(json, { title });
+    } else bytes = await writeDocx(json, { title, baseDir: d.path ? path.dirname(d.path) : undefined });
     writeSafely(file, bytes);
     d.path = file;
     d.kind = kind;
@@ -410,7 +436,7 @@ ipcMain.handle('doc:save', async (e, { kind = 'docx', json, text, as, title }) =
     refreshTitle(d);
     watch(d);
     log('saved', file, kind, switching ? '(changed kind)' : '');
-    return { ok: true, path: file, name: nameOf(d), kind, form: describeForm(d.form), changed };
+    return { ok: true, path: file, name: nameOf(d), kind, form: describeForm(d.form), changed, base: baseOf(d) };
   } catch (err) {
     log('save failed', file, err.message);
     const busy = err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES';
@@ -426,7 +452,7 @@ ipcMain.handle('doc:export', async (e, { json, title }) => {
   const file = await askWhere({ ...d, path: d.path }, 'docx', title, false);
   if (!file) return { ok: false, canceled: true };
   try {
-    writeSafely(file, await writeDocx(json, { title }));
+    writeSafely(file, await writeDocx(json, { title, baseDir: d.path ? path.dirname(d.path) : undefined }));
     log('exported', file);
     return { ok: true, path: file, name: path.basename(file) };
   } catch (err) {
@@ -450,6 +476,81 @@ function writeSafely(file, bytes) {
     fs.writeFileSync(file, bytes);
   }
 }
+
+// Export as PDF: a PDF copy beside the document (pdf.cjs lays it out); the document itself is untouched.
+ipcMain.handle('doc:pdf', async (e, opts) => {
+  const d = docOf(e);
+  if (!d) return { ok: false };
+  const file = await askWhere(d, 'pdf', opts.title, false);
+  if (!file) return { ok: false, canceled: true };
+  try {
+    const word = opts.word && d.path && isDocx(d.path) ? fs.readFileSync(d.path) : null;
+    const { bytes, pages } = await pdfOf({ html: opts.html, word, title: opts.title || nameOf(d), dark: false });
+    writeSafely(file, bytes);
+    log('exported as PDF', file, `${pages} pages`, word ? '(as Word laid it out)' : '');
+    return { ok: true, path: file, name: path.basename(file), pages };
+  } catch (err) {
+    log('PDF export failed', file, err.stack || err.message);
+    const busy = err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES';
+    return { ok: false, error: busy ? 'the PDF is open in another program, or Writ isn’t allowed to write there.' : err.message };
+  }
+});
+
+// The Word file as it is on disk, for the "as Word" view.
+ipcMain.handle('doc:original', (e) => {
+  const d = docOf(e);
+  if (!d?.path || !isDocx(d.path)) return null;
+  try {
+    return fs.readFileSync(d.path);
+  } catch (err) {
+    log('could not read for the Word view', d.path, err.message);
+    return null;
+  }
+});
+
+// Pictures: one chosen from a file. The page gets its bytes (a Word document keeps the picture inside
+// itself) and, for a Markdown document, how to write where it is.
+const PICTURES = ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'avif'];
+const MIMES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' };
+ipcMain.handle('pic:pick', async (e) => {
+  const d = docOf(e);
+  if (!d) return { ok: false };
+  const r = E2E && process.env.WRIT_PICTURE
+    ? { canceled: false, filePaths: [process.env.WRIT_PICTURE] }
+    : await dialog.showOpenDialog(d.win, {
+        title: 'Put in a picture',
+        defaultPath: settings.pictureFolder || app.getPath('pictures'),
+        properties: ['openFile'],
+        filters: [{ name: 'Pictures', extensions: PICTURES }],
+      });
+  if (r.canceled || !r.filePaths?.[0]) return { ok: false, canceled: true };
+  const file = r.filePaths[0];
+  try {
+    const ext = path.extname(file).slice(1).toLowerCase();
+    settings.pictureFolder = path.dirname(file);
+    saveSoon();
+    return { ok: true, name: path.basename(file, path.extname(file)), mime: MIMES[ext] || 'image/png', bytes: fs.readFileSync(file), address: pictureAddress(d, file) };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+// Picture files dropped on a Markdown document: how it writes where each one is.
+ipcMain.handle('pic:where', (e, files) => {
+  const d = docOf(e);
+  if (!d) return [];
+  return files.filter((f) => PICTURES.includes(path.extname(f).slice(1).toLowerCase())).map((f) => ({ name: path.basename(f, path.extname(f)), address: pictureAddress(d, f) }));
+});
+
+// Focus mode: the window fills the screen. Windows' own buttons can't be taken away, so they're drawn
+// in the page's own colour, out of sight, until focus mode ends.
+ipcMain.handle('win:focus', (e, on) => {
+  const d = docOf(e);
+  if (!d) return false;
+  d.focusMode = !!on;
+  d.win.setFullScreen(!!on);
+  if (isWin) d.win.setTitleBarOverlay({ color: '#00000000', symbolColor: on ? (nativeTheme.shouldUseDarkColors ? '#161213' : '#ece6e1') : colours().symbol, height: 40 });
+  return d.focusMode;
+});
 
 ipcMain.on('doc:close', (e) => {
   const d = docOf(e);

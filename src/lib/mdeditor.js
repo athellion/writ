@@ -67,6 +67,48 @@ class Rule extends WidgetType {
   toDOM() { const s = document.createElement('span'); s.className = 'md-rule'; return s; }
 }
 
+// A picture, drawn: "![words](where)" shows the picture itself. Its address is the file's own (beside
+// the Markdown file, written relative to it, as other Markdown programs do), or a web address.
+class Picture extends WidgetType {
+  constructor(url, alt) { super(); this.url = url; this.alt = alt; }
+  eq(o) { return o.url === this.url && o.alt === this.alt; }
+  toDOM() {
+    if (!this.url) {
+      // (a picture beside a document that isn't saved yet can't be found: its name stands in)
+      const s = document.createElement('span');
+      s.className = 'md-picture-missing';
+      s.textContent = this.alt || 'Picture';
+      return s;
+    }
+    const img = document.createElement('img');
+    img.className = 'md-picture';
+    img.src = this.url;
+    img.alt = this.alt;
+    img.draggable = false;
+    img.onerror = () => img.classList.add('broken');
+    return img;
+  }
+  ignoreEvent() { return false; }
+}
+// Where a picture's address points, for the page: as it is for web and data addresses, a whole path
+// made into a file address, and a relative one taken from the document's own folder (`base`).
+export function pictureUrl(src, base) {
+  src = String(src || '').trim().replace(/^<|>$/g, '');
+  if (/^(https?:|data:|file:)/i.test(src)) return src;
+  if (/^[A-Za-z]:[\\/]|^\\\\/.test(src)) return 'file:///' + encodeURI(src.replace(/\\/g, '/')).replace(/#/g, '%23');
+  if (!base) return /^\//.test(src) ? 'file://' + encodeURI(src).replace(/#/g, '%23') : null;
+  try {
+    return new URL(src.replace(/\\/g, '/'), base).href;
+  } catch {
+    return null;
+  }
+}
+const setBaseFx = StateEffect.define();
+const baseField = StateField.define({
+  create: () => null,
+  update: (v, tr) => tr.effects.reduce((acc, e) => (e.is(setBaseFx) ? e.value : acc), v),
+});
+
 // A table, drawn: its cells from the raw lines (a click puts the cursor in it, showing its lines).
 const cellsOf = (line) => {
   let t = line.trim();
@@ -304,6 +346,14 @@ function draw(state, plain) {
           conceal(marks[1].from, node.to);
         }
         return false;
+      } else if (n === 'Image') {
+        // the whole "![words](where)" becomes the picture (the cursor steps over it; Backspace removes it)
+        const marks = [];
+        for (let c = node.node.firstChild; c; c = c.nextSibling) if (c.name === 'LinkMark') marks.push(c);
+        const url = node.node.getChild('URL');
+        const alt = marks.length >= 2 ? state.doc.sliceString(marks[0].to, marks[1].from) : '';
+        conceal(node.from, node.to, Decoration.replace({ widget: new Picture(url ? pictureUrl(state.doc.sliceString(url.from, url.to), state.field(baseField)) : null, alt) }));
+        return false;
       } else if (n === 'Autolink' || (n === 'URL' && node.node.parent?.name !== 'Link')) {
         add(node.from, node.to, M.link);
       } else if (n === 'HorizontalRule') {
@@ -324,7 +374,7 @@ const plainField = StateField.define({
 const drawField = StateField.define({
   create: (state) => draw(state, state.field(plainField)),
   update(v, tr) {
-    const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(toggleFoldFx) || e.is(plainFx)) || syntaxTree(tr.startState) !== syntaxTree(tr.state);
+    const changed = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(toggleFoldFx) || e.is(plainFx) || e.is(setBaseFx)) || syntaxTree(tr.startState) !== syntaxTree(tr.state);
     return changed ? draw(tr.state, tr.state.field(plainField)) : v;
   },
   provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).hidden)],
@@ -467,7 +517,8 @@ function indentList(view, out) {
 }
 
 // ---------- the editor ----------
-export function createMdEditor(parent, { text = '', onChange, onSelection, onLinkKey, onFindKey }) {
+// `base`: the document's folder as a file address (for its pictures), or null while it isn't saved.
+export function createMdEditor(parent, { text = '', base = null, onChange, onSelection, onLinkKey, onFindKey, onDropFiles }) {
   const plainLookC = new Compartment();
   const state = EditorState.create({
     doc: text,
@@ -478,6 +529,7 @@ export function createMdEditor(parent, { text = '', onChange, onSelection, onLin
       history(),
       drawSelection(),
       plainField,
+      baseField.init(() => base || null),
       foldField,
       drawField,
       pastLineMarks,
@@ -510,6 +562,19 @@ export function createMdEditor(parent, { text = '', onChange, onSelection, onLin
         // and the plain text)
         ...defaultKeymap.filter((b) => !/^(Ctrl|Mod)-m$/i.test(b.key || '')),
       ]),
+      // files dropped on the text: the page decides (pictures go in as "![…](…)", documents open);
+      // CodeMirror would otherwise paste a file's bytes in as text
+      EditorView.domEventHandlers({
+        drop(e, view) {
+          const files = [...(e.dataTransfer?.files || [])];
+          if (!files.length) return false;
+          e.preventDefault();
+          const at = view.posAtCoords({ x: e.clientX, y: e.clientY });
+          if (at != null) view.dispatch({ selection: { anchor: at } });
+          onDropFiles?.(files);
+          return true;
+        },
+      }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) onChange?.();
         if (u.selectionSet || u.docChanged || u.transactions.some((t) => t.effects.length)) onSelection?.();
@@ -609,6 +674,24 @@ function mdAdapter(view, plainLookC) {
       const marks = [];
       for (let c = l.firstChild; c; c = c.nextSibling) if (c.name === 'LinkMark') marks.push(c);
       if (marks.length >= 2) view.dispatch({ changes: [{ from: l.from, to: marks[0].to }, { from: marks[1].from, to: l.to }], userEvent: 'input' });
+      view.focus();
+    },
+    // where the document now lives (after saving it somewhere new): its pictures are found from there
+    setBase: (base) => view.dispatch({ effects: setBaseFx.of(base || null) }),
+    // a picture, on a line of its own: "![name](where)"
+    insertPicture({ src, alt = '' }) {
+      const s = st();
+      const line = s.doc.lineAt(s.selection.main.head);
+      // (a blank line before it, as Markdown needs: a picture written right under a line of text would
+      // belong to that paragraph)
+      const prevFull = line.from > 0 && s.doc.lineAt(line.from - 1).text.trim();
+      const before = line.text.trim() ? '\n\n' : prevFull ? '\n' : '';
+      const at = line.text.trim() ? line.to : line.from;
+      // (spaces and brackets written the way web addresses write them, which every Markdown program reads)
+      const where = src.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
+      const md = `![${alt.replace(/[[\]]/g, '')}](${where})`;
+      const after = s.doc.sliceString(at, at + 1) === '\n' ? '' : '\n';
+      view.dispatch({ changes: { from: at, insert: before + md + after }, selection: { anchor: at + before.length + md.length }, userEvent: 'input' });
       view.focus();
     },
     insertTable() {

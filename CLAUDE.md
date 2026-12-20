@@ -7,7 +7,7 @@ files he can send to others. Part of the Kingfire Software Suite: `claude/FAMILY
 `writ/HANDBOOK.md` in that Claude project hold the background and decisions; `writing/BRIEF.md` the
 original idea and everything decided before it was built.
 
-## His decisions (7–8 November 2026)
+## His decisions (7–8 November 2026, and 20 December)
 - **Normal mode works with .docx.** Documents must go to other people as .docx (and PDF, stage 3).
 - **Markdown mode (0.2.0)** is a completely different editor, Jot's way: the text is the file, the
   marks (`#`, `**`) never shown in the default view, formatting added with the same buttons and keys,
@@ -18,6 +18,10 @@ original idea and everything decided before it was built.
   section), find and replace, focus mode (stage 3), Markdown typing shortcuts in normal mode too,
   export to .docx and PDF from Markdown mode, a .docx switched to Markdown mode = "Save as .md" with a
   note on what won't come along, simple tables and pictures (stage 2/3).
+- **The "as Word" view (20 December 2026, stage 3):** a Word file shown as Word lays it out (its own
+  fonts, colours, spacing, pictures, headers and footers, page by page), read only. **His rule, the
+  default:** a file with formatting of its own opens in it; a plain one, and anything Writ saved itself,
+  opens on Writ's own page. Edit (Ctrl+E) switches to writing; saving over the original still asks.
 - Look: the **sealed writ** icon (a folded document closed with a glowing wax seal) on **oxblood**
   (`#4a1d24` tile, exactly as his chosen mock-up; never shifted towards wine). UI accent `#7a2e38` /
   `#d8939c`.
@@ -32,6 +36,9 @@ electron/docx-write.cjs  the editor's JSON → .docx with docx (Word's own Headi
                          hyperlinks; checklists as ☐/☒ paragraphs); A4, Georgia
 electron/textfile.cjs    Markdown files read and written exactly as they were (Jot's: encoding, BOM,
                          line endings)
+electron/images.cjs      a picture's kind and size from its bytes; data: addresses; fitted to the text
+electron/pdf.cjs         Export as PDF: a hidden window prints dist/print.html (A4, 2.5 cm, page
+                         numbers past one page; or the Word view's pages in their own size)
 electron/preload.cjs     window.writ
 src/App.svelte           one document: top bar, toolbar, notices, outline, the sheet, status line,
                          the dialogs (Save changes?, Save over the original?)
@@ -45,11 +52,16 @@ src/lib/mdeditor.js      Markdown mode: CodeMirror 6 over the file's text; the m
 src/lib/convert.js       only when asked: editor JSON → Markdown (Save as .md; says what's lost) and
                          Markdown → HTML for the document editor (marked; Save as .docx, Export)
 src/lib/words.js         the word count both editors use
+src/lib/pictures.js      a picture file → { src (data:), width, height }; WebP/SVG… redrawn as PNG
+src/lib/wordview.js      the "as Word" view: docx-preview draws the file (renderWord); headings found by
+                         their words (Word's style names differ by language)
+src/lib/viewfind.js      find in the view, with the browser's own highlights (CSS.highlights)
+src/print.js, print.css  the page PDFs are printed from (print.html, Vite's second entry)
 src/components/          Outline, FindBar, Settings, Shortcuts (lists every key by hand), Mark
 build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibulum.json,
                          installer.nsh ("Open with → Writ" for .docx, never the default), after-pack.cjs
 ```
-- Settings in `%APPDATA%\Writ\settings.json` (look, outline shown); diary `writ.log`. Nothing else is
+- Settings in `%APPDATA%\Writ\settings.json` (look, outline shown, window, last folders); diary `writ.log`. Nothing else is
   kept: Writ opens blank and fresh, like Jot.
 - **Protecting his files:** a .docx with things Writ can't show opens with a notice naming them; Save
   over it asks first (Save a copy… is the main choice). Writ never writes to a file except on Save.
@@ -77,6 +89,25 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
   tracking is off (`disable-features=CalculateNativeWinOcclusion`, as Focal): a cloaked window can look
   covered, and then it isn't drawn (0.2.3). The diary notes "window shown (why)" and "window visible
   (how, ms, the frames' times, the page's size)".
+- **The "as Word" view** (0.3.0): `lookInside()` in docx-read.cjs decides (`formatted`, with the reasons
+  in the diary): what Writ can't show, pictures, direct fonts or sizes, shading, centred/right lines,
+  borders, a Normal/default font that isn't Word's or Writ's own; never for a file whose "last saved by"
+  is Writ. The page draws it before `ready()` (no flash of the editor), keeps the editor mounted
+  underneath (counts, outline, title), and shows the view only while nothing is unsaved (it draws the
+  file from disk, `doc:original`). In the view: outline jumps only (`readonly`), find without replace,
+  no Save, Export as PDF prints the view; pages dimmed to 88 % at night.
+- **Pictures** (0.3.0): TipTap's Image, block, `allowBase64`, resizable by its corners (aspect kept);
+  kept in the document as data: addresses; read from Word at the size Word showed them (each drawing's
+  `wp:extent`, in order); written as Word's own pictures (docx `ImageRun`), never wider than 605 px
+  (16 cm). Picture button, paste and drop. Markdown: `![name](where)` drawn as the picture (atomic, like
+  the marks), relative to the file (`base`), written with `%20` for spaces and a blank line before;
+  saved as .docx, the files are read in (`baseDir`); a Word document's pictures can't go into a .md
+  (said in the dialog).
+- **Export as PDF** (Ctrl+Shift+E, 0.3.0): Writ's own layout (Literata, as on the sheet) on A4 with
+  2.5 cm margins, page numbers when over one page (printed twice to know); in the Word view, the file
+  as Word laid it out (`@page` from its first page, `preferCSSPageSize`).
+- **Focus mode** (F11, Esc leaves): the window full screen, bars, outline and status hidden; Windows'
+  own buttons drawn in the page's colour meanwhile; leaving full screen any other way ends it.
 - The window: its normal size and place and whether it's maximized are written to the settings as
   they change (and on closing); a new window opens maximized when the one in front is, or (the first)
   when the last one was (0.2.1).
@@ -86,13 +117,17 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
 npm install
 npx vite build && xvfb-run -a -s "-screen 0 1600x1000x24" node tests/e2e.cjs        # the document editor
 xvfb-run -a -s "-screen 0 1600x1000x24" node tests/markdown.cjs                      # Markdown mode, switching, tables
+xvfb-run -a -s "-screen 0 1600x1000x24" node tests/stage3.cjs                        # the Word view, pictures, PDF, focus mode
 node tests/window.cjs        # opening as saved, the window remembered (runs openbox on its own screen)
 CHROMIUM_PATH=/opt/pw-browsers/chromium-*/chrome-linux/chrome node scripts/icons.cjs   # icons
 npm run dist:win     # electron-builder, then Vestibulum (../vestibulum cloned beside Writ)
 node ../atelier/tools/card.cjs   # its card for Atelier's installers folder
 ```
-The e2e test skips the Save/Open boxes (`WRIT_SAVE_AS`, `WRIT_OPEN`) and uses `tests/fixtures/
-word-like.docx` (made with python-docx, which writes Word's own template, plus a tracked change).
+The e2e test skips the Save/Open boxes (`WRIT_SAVE_AS`, `WRIT_OPEN`, and `WRIT_PICTURE` for the
+picture) and uses `tests/fixtures/word-like.docx` (made with python-docx, which writes Word's own
+template, plus a tracked change); stage3 uses `formatted.docx` (a board letter: its own font, a blue
+centred title, red words, a picture, a shaded table, header and footer, a page break) and `plain.docx`.
+The stage 3 test needs poppler's pdfinfo, pdftotext, pdfimages and pdftoppm.
 Screenshots in `/tmp/writ-shots/`; look at them.
 
 ## How Bjørnar works

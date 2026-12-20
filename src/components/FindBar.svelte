@@ -9,7 +9,8 @@
   let replacement = $state('');
   let caseSensitive = $state(false);
   let wholeWords = $state(false);
-  let showReplace = $state(replace);
+  // (a document that can't be changed, as in the "as Word" view, has no replacing)
+  let showReplace = $state(replace && !doc.readOnly);
   let found = $state({ count: 0, current: -1 });
   let input = $state();
   let note = $state('');
@@ -53,6 +54,8 @@
   onDestroy(() => doc.clearFind());
 </script>
 
+<!-- (the card hangs from a holder with no height, so nothing on the page moves aside for it) -->
+<div class="holder">
 <div class="find" role="search">
   <div class="line">
     <input bind:this={input} data-role="find" placeholder="Find" bind:value={query} oninput={run} onkeydown={keys} spellcheck="false" aria-label="Find" />
@@ -63,9 +66,11 @@
     <button class="ic" title="Next (Enter)" aria-label="Next" disabled={!found.count} onclick={() => step(1)}>
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </button>
-    <button class="ic" class:on={showReplace} title="Replace" aria-label="Show replace" onclick={() => (showReplace = !showReplace)}>
-      <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h12l-3-3M20 16H8l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-    </button>
+    {#if !doc.readOnly}
+      <button class="ic" class:on={showReplace} title="Replace" aria-label="Show replace" onclick={() => (showReplace = !showReplace)}>
+        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h12l-3-3M20 16H8l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      </button>
+    {/if}
     <button class="ic" title="Close (Esc)" aria-label="Close" onclick={onclose}>
       <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
     </button>
@@ -82,14 +87,19 @@
     <label><input type="checkbox" bind:checked={wholeWords} onchange={run} /> Whole words</label>
   </div>
 </div>
+</div>
 
 <style>
-  .find {
+  .holder {
     position: sticky;
     top: -16px;
     z-index: 12;
     float: right;
+    height: 0;
+    width: 360px;
     margin: -16px -8px 0 0;
+  }
+  .find {
     width: 360px;
     padding: 8px;
     background: var(--surface);

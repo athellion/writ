@@ -77,7 +77,9 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
 - Any change marks the document unsaved at once; the exact comparison runs after typing stops. The
   "as opened" snapshot is taken only after the document editor has settled (`baseline()` →
   `settle()`): TipTap adds an empty paragraph after a last list, heading or table on its first
-  transaction, which made such documents "unsaved" on opening (0.2.1).
+  transaction, which made such documents "unsaved" on opening (0.2.1). That tidying is kept out of
+  `changed()` altogether (`settling`, 0.3.1): it marked the document unsaved for a moment, and the "as
+  Word" view, which waits while anything is unsaved, stood aside (his budget document).
 - **No white flash on opening** (0.2.2, as Focal): a window waits hidden until the page has put the
   document in (`writ.ready()`), is shown **cloaked** (DWM cloaking through koffi, `cloak()` in main),
   maximized then if it should be, and uncloaked once the page has drawn twice in the shown window

@@ -29,7 +29,7 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   const docs = path.join(root, 'Documents');
   fs.mkdirSync(docs);
   const data = path.join(root, 'data');
-  for (const f of ['formatted.docx', 'plain.docx', 'sun.png']) fs.copyFileSync(fixture(f), path.join(docs, f));
+  for (const f of ['formatted.docx', 'plain.docx', 'sun.png', 'ends-with-table.docx']) fs.copyFileSync(fixture(f), path.join(docs, f));
   const env = { ...process.env, WRIT_E2E: '1', WRIT_USER_DATA: data, WRIT_SAVE_AS: docs, WRIT_PICTURE: path.join(docs, 'sun.png') };
   const errs = [];
   const watch = (p) => {
@@ -147,8 +147,22 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   await w.screenshot({ path: `${shots}/s3-05-view-dark.png` });
   await app.evaluate(({ nativeTheme }) => (nativeTheme.themeSource = 'light'));
 
-  // ---------------- a plain Word file opens on Writ's page ----------------
+  // ---------------- a formatted file that ends with a table (0.3.1) ----------------
+  // The editor tidies such a document as it opens (an empty line after the last table); that tidying
+  // once counted as a change for a moment, and the view stood aside (his budget document).
   let before = await app.windows();
+  await app.evaluate((_e, f) => globalThis.writ.open(f), path.join(docs, 'ends-with-table.docx'));
+  const t = await newWindow(before);
+  watch(t);
+  await t.waitForSelector('section.docx', { timeout: 8000 }).catch(() => {});
+  await wait(300);
+  check('a formatted file that ends with a table opens as Word lays it out too (0.3.1)', (await t.evaluate(() => window.__writ.view())) === 'word');
+  check('…and isn\'t marked unsaved by the editor\'s own tidying', (await t.locator('.top .dot').count()) === 0 && !(await all()).find((x) => x.path?.endsWith('ends-with-table.docx')).dirty);
+  await t.evaluate(() => window.writ.close()).catch(() => {});
+  await wait(300);
+
+  // ---------------- a plain Word file opens on Writ's page ----------------
+  before = await app.windows();
   await app.evaluate((_e, f) => globalThis.writ.open(f), path.join(docs, 'plain.docx'));
   const p = await newWindow(before);
   watch(p);

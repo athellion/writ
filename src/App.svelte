@@ -92,7 +92,9 @@
     refreshTimer = setTimeout(refresh, 120);
   }
   let changeTimer;
+  let settling = false; // the editor tidying a freshly loaded document: not a change he made
   function changed() {
+    if (settling) return;
     soon();
     tools();
     // any change marks the document unsaved at once (so closing straight after typing still asks);
@@ -112,9 +114,21 @@
 
   // The document as it is now becomes "as opened / as saved", once the editor has settled (see
   // settle() in lib/editor.js: the document editor's own tidying isn't a change he made).
+  // (0.3.1: the tidying itself also marked the document unsaved for a moment, long enough for the
+  // "as Word" view to stand aside when a document ended with a table)
   function baseline() {
-    doc.settle();
+    settling = true;
+    try {
+      doc.settle();
+    } finally {
+      settling = false;
+    }
     saved = doc.snapshot();
+    clearTimeout(changeTimer);
+    if (dirty) {
+      dirty = false;
+      writ.changed(false);
+    }
   }
 
   // Puts the right editor on the sheet for this kind of document (replacing the one there).
@@ -195,6 +209,7 @@
       viewFind = createViewFinder(viewHost);
     } catch (e) {
       view = null;
+      console.error(`Word view: ${e?.stack || e}`); // (into the diary)
       say(`It can’t be shown as Word lays it out: ${e.message}`, 4000);
     }
   }

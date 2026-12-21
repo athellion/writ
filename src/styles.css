@@ -21,7 +21,6 @@
   --accent-ink: #171a22;
   --accent-soft: rgba(201, 162, 90, 0.16);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 34px -12px rgba(0, 0, 0, 0.7);
-  --gap-shade: rgba(0, 0, 0, 0.5); /* the sheets' shadow either side of the gap between two pages */
 
   /* the page: vellum, iron-gall ink, rubric and lapis */
   --paper: #e8dfca;
@@ -367,8 +366,8 @@ select:focus-visible {
 }
 
 /* ---------- pages on the sheet (0.3.4, pages.js and editor.js) ----------
-   A turn between two pages: as tall as brings what follows to the top of the next page, the desk
-   showing through between the two sheets (wider than the sheet, over its side shadows). */
+   A turn between two pages: as tall as brings what follows to the top of the next page. The gap itself
+   is the desk, seen through the writing's mask between the page leaves (App.svelte, 1.1.2). */
 .writ-doc .page-turn {
   display: block;
   position: relative;
@@ -377,26 +376,11 @@ select:focus-visible {
   pointer-events: none;
   user-select: none;
 }
-.writ-doc .page-gap,
-.writ-doc tr.page-top-row > :first-child::after {
-  content: '';
-  position: absolute;
-  display: block;
-  height: 28px;
-  width: 822px;
-  background: var(--bg);
-  box-shadow: inset 0 14px 12px -14px var(--gap-shade), inset 0 -10px 10px -12px var(--gap-shade);
-  pointer-events: none;
-}
 .writ-doc .page-top {
   margin-top: 0 !important;
 }
 .writ-doc tr.page-top-row > * {
   padding-top: calc(var(--turn, 0px) + 0.35em);
-}
-.writ-doc tr.page-top-row > :first-child::after {
-  top: var(--gap-top, 0);
-  left: var(--gap-left, 0);
 }
 /* (in a table, the turn is paper across the table, so its columns' lines stop at the foot of one page
    and start again at the next: as the table looks printed) */

@@ -153,15 +153,26 @@ function report() {
   await w.evaluate(() => document.querySelector('.writ-doc .page-turn.block').scrollIntoView({ block: 'center' }));
   await wait(150);
   await w.screenshot({ path: `${shots}/pg-03-dark.png` });
+  // ---- each page a leaf of its own, the desk itself showing between them (1.1.2: the gap was a
+  // flat band over the desk's lamplight, with visible edges) ----
+  const leaves = await w.evaluate(() => {
+    const ls = [...document.querySelectorAll('.leaves .leaf')];
+    const s = document.querySelector('.sheet');
+    const t0 = ls[0].getBoundingClientRect().top;
+    return { n: ls.length, tops: ls.map((l) => Math.round(l.getBoundingClientRect().top - t0)), sheetTop: Math.round(s.getBoundingClientRect().top - t0), mask: getComputedStyle(s).maskImage || getComputedStyle(s).webkitMaskImage, bands: document.querySelectorAll('.page-gap').length };
+  });
+  check('each page is a leaf of its own on the desk, one per page, a gap apart', leaves.n === screen.pages && leaves.tops.every((t, i) => Math.abs(t - i * PITCH) <= 1) && leaves.sheetTop === 0, leaves);
+  check('…and the writing is masked between them, so the gap is the desk itself, with no band drawn over it', /repeating-linear-gradient/.test(leaves.mask) && leaves.bands === 0, leaves);
+
   // ---- the slate page (1.0, his choice): The Scriptorium's director sheet ----
   await w.evaluate(() => window.writ.setSettings({ nightPage: 'slate' }));
   await wait(300);
-  const slate = await w.evaluate(() => ({ paper: getComputedStyle(document.querySelector('.sheet')).backgroundColor, page: document.documentElement.dataset.page }));
+  const slate = await w.evaluate(() => ({ paper: getComputedStyle(document.querySelector('.leaf')).backgroundColor, page: document.documentElement.dataset.page }));
   check('the slate page: a cool slate sheet at night (#20242f)', slate.paper === 'rgb(32, 36, 47)' && slate.page === 'slate', slate);
   await w.screenshot({ path: `${shots}/pg-04-slate.png` });
   await w.evaluate(() => window.writ.setSettings({ theme: 'light', nightPage: 'paper' }));
   await wait(200);
-  check('…and by day the page is vellum whatever the night page is', await w.evaluate(() => getComputedStyle(document.querySelector('.sheet')).backgroundColor === 'rgb(232, 223, 202)'));
+  check('…and by day the page is vellum whatever the night page is', await w.evaluate(() => getComputedStyle(document.querySelector('.leaf')).backgroundColor === 'rgb(232, 223, 202)'));
 
   // ---- The Scriptorium's details (1.0): the floating toolbar, the pane, the lit section ----
   const bar = await w.evaluate(() => {
@@ -202,7 +213,7 @@ function report() {
   await w.screenshot({ path: `${shots}/pg-05-scriptorium.png` });
 
   // ---- the page button in the title bar: Day → Night → Slate → Day (his wish) ----
-  const paper = () => w.evaluate(() => getComputedStyle(document.querySelector('.sheet')).backgroundColor);
+  const paper = () => w.evaluate(() => getComputedStyle(document.querySelector('.leaf')).backgroundColor);
   const seen = [];
   for (let i = 0; i < 4; i++) {
     seen.push([await w.locator('.top .page').getAttribute('data-page'), await paper()]);

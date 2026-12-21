@@ -49,7 +49,10 @@ original idea and everything decided before it was built.
 - **Pages on the sheet** (1.0): a Word document's sheet is drawn as A4 pages with a strip of desk
   between them (`src/lib/pages.js`: `paginate()` decides the breaks; a paragraph keeps two lines on
   each side, a heading goes with what follows, list items, quotes and pictures move whole, a table
-  that fits moves whole, else breaks between rows). editor.js draws them as decorations
+  that fits moves whole, else breaks between rows). Each page is a **leaf** of its own lying on the
+  desk (`.leaves` in App.svelte, one per page, the lamplight on the first), and the writing over them
+  is **masked** between pages (`mask-image`), so the gap is the desk itself (1.1.2, his report: a
+  flat band over the lamplight showed its edges). editor.js draws the breaks as decorations
   (`layoutPages`): a turn widget before a block, an inline one at a line start, and for table rows a
   stylesheet of its own (`#writ-page-rows`: ProseMirror redraws a row whose inline style it didn't
   set). print.js runs the same `paginate()` and forces the same breaks, so the PDF breaks exactly where

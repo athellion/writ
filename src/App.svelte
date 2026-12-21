@@ -799,8 +799,17 @@
           <FindBar doc={view ? viewFind : doc} replace={finding.replace} seed={finding.seed} onclose={() => ((finding = null), !view && doc.focus())} />
         {/key}
       {/if}
-      <div class="sheet" class:md={kind === 'md'} class:plain class:paged={kind === 'docx' && pages > 0} style:min-height={kind === 'docx' && pages > 0 ? `${pages * A4H + (pages - 1) * GAP}px` : null} style:zoom={zoom / 100} hidden={!!view}>
-        <div class="text" bind:this={host}></div>
+      <!-- (a Word document's pages are sheets of their own, lying on the desk under the writing; the
+           writing is masked between them, so the desk itself shows in each gap, lamplight and all) -->
+      <div class="paper" style:zoom={zoom / 100} hidden={!!view}>
+        {#if kind === 'docx' && pages > 0}
+          <div class="leaves" aria-hidden="true">
+            {#each { length: pages } as _, i (i)}<div class="leaf"></div>{/each}
+          </div>
+        {/if}
+        <div class="sheet" class:md={kind === 'md'} class:plain class:paged={kind === 'docx' && pages > 0} style:min-height={kind === 'docx' && pages > 0 ? `${pages * A4H + (pages - 1) * GAP}px` : null}>
+          <div class="text" bind:this={host}></div>
+        </div>
       </div>
       <!-- the "as Word" view: the file's own pages, drawn by docx-preview (lib/wordview.js) -->
       <div class="wordview" class:dark-pages={settings.dark && settings.darkPages} bind:this={viewHost} style:zoom={zoom / 100} hidden={!view}></div>
@@ -1168,11 +1177,17 @@
   .app.focus .desk {
     padding-top: 9vh;
   }
+  .app.focus .leaf,
   .app.focus .sheet {
     box-shadow: none;
   }
   /* (a sheet of pages: as tall as its pages, the last one's foot margin as the others') */
+  /* (a sheet of pages: the paper is the leaves under it; the writing shows only on the pages) */
   .sheet.paged {
+    background: none;
+    box-shadow: none;
+    -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 1122.52px, transparent 1122.52px 1150.52px);
+    mask-image: repeating-linear-gradient(to bottom, #000 0 1122.52px, transparent 1122.52px 1150.52px);
     padding-bottom: 94px;
   }
 
@@ -1263,10 +1278,33 @@
     background: radial-gradient(ellipse 70% 55% at 50% 30%, var(--desk-glow) 0%, var(--bg) 70%);
   }
   /* A4 (210 mm wide at 96 dpi: 794 px), with 2.5 cm margins, as the document prints */
+  .paper {
+    position: relative;
+    width: 794px;
+    margin: 0 auto;
+  }
+  .leaves {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+  }
+  .leaf {
+    height: 1122.52px; /* (A4, as pages.js) */
+    margin-bottom: 28px; /* (the gap, as pages.js) */
+    background: var(--paper);
+    border-radius: 2px;
+    box-shadow: var(--sheet-shadow);
+  }
+  /* (the lamp lights the top of the first page, as it lit the top of the one sheet before) */
+  .leaf:first-child {
+    background-image: var(--sheet-light);
+  }
   .sheet {
+    position: relative;
     width: 794px;
     min-height: 1123px;
-    margin: 0 auto;
     padding: 94px 94px 120px;
     background: var(--paper);
     background-image: var(--sheet-light);

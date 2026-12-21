@@ -16,7 +16,7 @@ import { Placeholder } from '@tiptap/extensions';
 import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import { countWords } from './words.js';
-import { paginate, lineStart, pageTop, BODY, MARGIN, GAP } from './pages.js';
+import { paginate, lineStart, pageTop, BODY } from './pages.js';
 import { isPicture, readPicture } from './pictures.js';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
@@ -190,9 +190,6 @@ function turn(kind, page) {
   el.className = `page-turn ${kind}`;
   el.dataset.page = String(page);
   el.contentEditable = 'false';
-  const gap = document.createElement('span');
-  gap.className = 'page-gap';
-  el.append(gap);
   return el;
 }
 
@@ -258,7 +255,6 @@ function layoutPages(view, onPages) {
   // each turn made exactly as tall as brings what follows it to the top of its page, from the top down
   // (a table row's turn goes into a small style sheet of its own, by page: the editor redraws a row
   // whose style it didn't set itself)
-  const sheetLeft = sheet.getBoundingClientRect().left;
   const rowCss = rowSheet();
   rowCss.textContent = '';
   for (const el of root.querySelectorAll('.page-turn, tr.page-top-row')) {
@@ -266,19 +262,13 @@ function layoutPages(view, onPages) {
     const r = el.getBoundingClientRect();
     const top = (r.top - root.getBoundingClientRect().top) / z;
     const h = Math.max(0, pageTop(k) - top);
-    const gapTop = pageTop(k) - MARGIN - GAP - top; // (where the desk shows between the two sheets)
     if (el.tagName === 'TR') {
       // (measured from the sheet's own edges, so the paper over the turn covers exactly the sheet)
       const sr = sheet.getBoundingClientRect();
       const cell = el.firstElementChild; // (its drawings are placed from inside its border)
       const left = -(cell.getBoundingClientRect().left - sr.left) / z - cell.clientLeft - 14;
-      rowCss.textContent += `.writ-doc tr.page-top-row[data-page="${k}"] { --turn: ${h}px; --gap-top: ${gapTop}px; --gap-left: ${left}px; --sheet-w: ${sr.width / z}px; }\n`;
-    } else {
-      el.style.height = `${h}px`;
-      const gap = el.firstElementChild;
-      gap.style.top = `${gapTop}px`;
-      gap.style.left = `${-(r.left - sheetLeft) / z - 14}px`;
-    }
+      rowCss.textContent += `.writ-doc tr.page-top-row[data-page="${k}"] { --turn: ${h}px; --gap-left: ${left}px; --sheet-w: ${sr.width / z}px; }\n`;
+    } else el.style.height = `${h}px`;
   }
   if (desk && scroll != null) desk.scrollTop = scroll;
   onPages?.(pages);

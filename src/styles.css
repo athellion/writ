@@ -58,6 +58,21 @@
   --sheet-light: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(214, 166, 94, 0.085), transparent 70%);
 }
 
+:root[data-theme='dark'][data-page='slate'] {
+  /* the slate page (his choice, 21 December 2026): The Scriptorium's director sheet, a cool slate a
+     step lighter than the desk, so page and studio read as one; chalk ink, gilt for the rubric */
+  --paper: #20242f;
+  --paper-ink: #ddd5c4;
+  --paper-muted: #9a9384;
+  --paper-line: #2f3542;
+  --page-accent: #c9a25a;
+  --select: rgba(201, 162, 90, 0.28);
+  --match: rgba(201, 162, 90, 0.3);
+  --match-current: rgba(201, 162, 90, 0.6);
+  --sheet-shadow: 0 0 0 1px #2c3240 inset, 0 30px 60px -20px rgba(0, 0, 0, 0.6), 0 12px 24px -12px rgba(0, 0, 0, 0.5);
+  --sheet-light: radial-gradient(ellipse at 50% 0%, rgba(201, 162, 90, 0.07), transparent 60%);
+}
+
 * {
   box-sizing: border-box;
 }

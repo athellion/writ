@@ -9,6 +9,8 @@
   // (the studio around the page is always The Scriptorium's night desk; the look is the page's: vellum
   // by day, warm dark paper at night)
   const themes = [['system', 'Like Windows'], ['light', 'Day page'], ['dark', 'Night page']];
+  // the night page: warm dark paper, or The Scriptorium's slate, a step lighter than the desk
+  const nights = [['paper', 'Warm paper'], ['slate', 'Slate']];
 </script>
 
 <div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
@@ -25,6 +27,15 @@
       <div class="seg" role="radiogroup" aria-label="Look">
         {#each themes as [value, text]}
           <button role="radio" aria-checked={settings.theme === value} class:on={settings.theme === value} onclick={() => set({ theme: value })}>{text}</button>
+        {/each}
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="label">The night page</span>
+      <div class="seg" role="radiogroup" aria-label="The night page">
+        {#each nights as [value, text]}
+          <button role="radio" aria-checked={(settings.nightPage || 'paper') === value} class:on={(settings.nightPage || 'paper') === value} onclick={() => set({ nightPage: value })}>{text}</button>
         {/each}
       </div>
     </div>

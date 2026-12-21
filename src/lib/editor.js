@@ -358,6 +358,9 @@ export function createEditor(element, { html = '', onChange, onSelection, onTran
     content: html,
     editorProps: {
       attributes: { class: 'writ-doc', spellcheck: 'false' },
+      // (the floating toolbar covers the top of the desk: the cursor is kept clear of it)
+      scrollMargin: { top: 60, bottom: 20, left: 5, right: 5 },
+      scrollThreshold: { top: 60, bottom: 20, left: 5, right: 5 },
       // a picture pasted or dropped in goes into the document (a picture file dropped anywhere else on
       // the window opens nothing: see App.svelte)
       handlePaste(view, event) {
@@ -609,6 +612,11 @@ export function createDocEditor(element, hooks) {
     picture: () => editor.isActive('image'),
     outline: () => outline(editor),
     currentHeading: () => currentHeading(editor),
+    // where a heading is on the screen (its top), or null when it's folded out of sight
+    topOf(pos) {
+      const el = editor.view.nodeDOM(pos);
+      return el && el.getClientRects().length ? el.getBoundingClientRect().top : null;
+    },
     counts: () => counts(editor),
     toggleFold: (pos) => toggleFold(editor, pos, true),
     moveSection: (from, to) => moveSection(editor, from, to),

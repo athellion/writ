@@ -47,6 +47,7 @@ const DEFAULTS = {
   outline: true, // the outline beside the page
   outlineWidth: 248, // its width, dragged by its edge (0.3.2)
   darkPages: true, // in the dark look, the Word view's pages dark too (0.3.2, his wish)
+  nightPage: 'paper', // the night page: warm dark paper, or The Scriptorium's slate ('slate', his choice)
   bounds: null, // where the last window was (its size and place when not maximized), for the next new one
   maximized: false, // whether it was maximized: the next window opens maximized too
   lastFolder: null,
@@ -81,7 +82,7 @@ function saveSettings() {
 const OUTLINE_MIN = 180;
 const OUTLINE_MAX = 640;
 const outlineWidth = () => Math.round(Math.min(OUTLINE_MAX, Math.max(OUTLINE_MIN, Number(settings.outlineWidth) || 248)));
-const publicSettings = () => ({ theme: settings.theme, outline: settings.outline, outlineWidth: outlineWidth(), darkPages: settings.darkPages !== false, dark: nativeTheme.shouldUseDarkColors });
+const publicSettings = () => ({ theme: settings.theme, outline: settings.outline, outlineWidth: outlineWidth(), darkPages: settings.darkPages !== false, nightPage: settings.nightPage === 'slate' ? 'slate' : 'paper', dark: nativeTheme.shouldUseDarkColors });
 
 // ---------- the documents, one window each ----------
 // id → { win, id, path, dirty, initial, savedHash, left, closing, watcher }
@@ -632,7 +633,7 @@ ipcMain.handle('link:open', (_e, href) => {
 });
 
 ipcMain.handle('settings:set', (_e, patch) => {
-  for (const k of ['theme', 'outline', 'outlineWidth', 'darkPages']) if (k in patch) settings[k] = patch[k];
+  for (const k of ['theme', 'outline', 'outlineWidth', 'darkPages', 'nightPage']) if (k in patch) settings[k] = patch[k];
   settings.outlineWidth = outlineWidth();
   nativeTheme.themeSource = settings.theme;
   saveSettings();

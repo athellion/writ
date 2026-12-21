@@ -30,6 +30,17 @@ original idea and everything decided before it was built.
   **sealed writ** icon (a folded document closed with a glowing wax seal) on a **lapis night** tile
   (`#262c3c` → `#1a1e29` → `#0e1016`, his choice; it was oxblood, too close to Leaf's claret). The
   installer's accent: Scriptorium's lapis `#34508f` / `#a7b8de`.
+- **The Scriptorium's details** (after 1.0, his decisions, 21 December 2026): the toolbar is a card
+  floating over the page (sticky at the desk's top, as wide as the sheet at the zoom; no band of its
+  own; a Focus mode button at its right end), and the Word view's bar the same; the outline a pane a
+  step lighter than the desk (`--surface`) with its fine edge; the lit section in the outline follows
+  the cursor while typing or clicking and the view while scrolling (`track()`/`inView()` in App,
+  `topOf()` in both editors; in the Word view always the view), kept in sight in a long outline; fold
+  arrows shown only on headings with subheadings (others on hover); a third night page, **Slate**
+  (`nightPage: 'slate'`, `data-page="slate"`: The Scriptorium's director sheet `#20242f`, chalk ink,
+  gilt), the Word view's dark pages turned slate too. The editors keep the cursor clear of the
+  floating toolbar (ProseMirror `scrollMargin`, CodeMirror `scrollMargins`, the desk's
+  `scroll-padding-top`). The word count stays in the status line (his choice).
 - **Georgia, one face throughout** (1.0, his wish): on the sheet, in Markdown mode, in the .docx and in
   Writ's PDFs. (The workspace stands Gelasio in for Georgia.)
 - **Pages on the sheet** (1.0): a Word document's sheet is drawn as A4 pages with a strip of desk

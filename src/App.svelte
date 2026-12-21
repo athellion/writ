@@ -67,6 +67,7 @@
 
   function look(s) {
     document.documentElement.dataset.theme = s.dark ? 'dark' : 'light';
+    document.documentElement.dataset.page = s.nightPage === 'slate' ? 'slate' : 'paper';
   }
   $effect(() => look(settings));
 
@@ -81,8 +82,45 @@
     if (!doc) return;
     tools();
     heads = doc.outline();
-    here = doc.currentHeading();
+    track();
     count = doc.counts();
+  }
+
+  // Which section the outline lights (1.0, as The Scriptorium): the one the cursor is in while
+  // typing or clicking, and the one in view while scrolling (and in the Word view, always the one in
+  // view). Above the first heading, the one in view.
+  let via = 'caret';
+  let caretAt = 0;
+  function onSelection() {
+    via = 'caret';
+    caretAt = Date.now();
+    refresh();
+  }
+  function track() {
+    const cur = view ? null : doc.currentHeading();
+    here = via === 'caret' && cur != null ? cur : inView();
+  }
+  // the last heading above a line a little below the top of the desk (under the floating toolbar)
+  function inView() {
+    if (!desk || !heads.length) return null;
+    const y = desk.getBoundingClientRect().top + 140;
+    const els = view ? wordHeadings(viewHost, heads.map((h) => h.text)) : null;
+    let at = null;
+    heads.forEach((h, i) => {
+      const top = view ? (els[i] ? els[i].getBoundingClientRect().top : null) : doc.topOf?.(h.pos);
+      if (top != null && top <= y) at = h.pos;
+    });
+    return at;
+  }
+  let scrollFrame = 0;
+  function deskScroll() {
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      // (a scroll that follows the cursor while typing isn't him scrolling)
+      if (Date.now() - caretAt > 250) via = 'scroll';
+      track();
+    });
   }
   // the toolbar follows every change at once
   function tools() {
@@ -140,7 +178,7 @@
     kind = k;
     plain = false;
     pages = 0;
-    const hooks = { onChange: changed, onSelection: refresh, onTransaction: tools, onLinkKey: openLink, onFindKey: (r) => openFind(r), onOpenLink: (href) => writ.openLink(href), onDropFiles: dropOnMarkdown };
+    const hooks = { onChange: changed, onSelection, onTransaction: tools, onLinkKey: openLink, onFindKey: (r) => openFind(r), onOpenLink: (href) => writ.openLink(href), onDropFiles: dropOnMarkdown };
     doc = k === 'md' ? createMdEditor(host, { text: content, base, ...hooks }) : createDocEditor(host, { html: content, ...hooks, onPages: (n) => (pages = n) });
     window.__writ = { doc, kind: () => kind, view: () => view, html: () => doc.html?.(), json: () => doc.json?.(), text: () => doc.text?.() }; // (for the tests)
   }
@@ -211,6 +249,8 @@
       const pages = await renderWord(bytes, viewHost);
       viewPages = pages.length;
       viewFind = createViewFinder(viewHost);
+      via = 'scroll';
+      track();
     } catch (e) {
       view = null;
       console.error(`Word view: ${e?.stack || e}`); // (into the diary)
@@ -598,83 +638,6 @@
     </button>
   </header>
 
-  {#if view}
-    <div class="viewbar">
-      <span>As laid out in Word{viewPages ? ` · ${viewPages} ${viewPages === 1 ? 'page' : 'pages'}` : ''} · read only</span>
-      {#if settings.dark}
-        <!-- at night: the pages dark too, or white as printed (remembered) -->
-        <button class="btn small ghost" title={settings.darkPages ? 'Show the pages white, as printed' : 'Show the pages dark, like the rest of Writ'} onclick={async () => { settings = await writ.setSettings({ darkPages: !settings.darkPages }); }}>{settings.darkPages ? 'Pages: dark' : 'Pages: as printed'}</button>
-      {/if}
-      <button class="btn small primary" title="Write in it on Writ’s own page (Ctrl+E)" onclick={editHere}>Edit</button>
-    </div>
-  {/if}
-  <div class="tools" class:off={plain} role="toolbar" aria-label="Formatting" hidden={!!view}>
-    <select class="style" title="Paragraph style" aria-label="Paragraph style" value={active.style} disabled={plain || active.cell} onchange={(e) => setStyle(e.currentTarget.value)}>
-      <option value="p">Text</option>
-      <option value="h1">Heading 1</option>
-      <option value="h2">Heading 2</option>
-      <option value="h3">Heading 3</option>
-    </select>
-    <span class="sep"></span>
-    <button class="tool" class:on={active.bold} disabled={plain} title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed={active.bold} onclick={() => run('bold')}><b>B</b></button>
-    <button class="tool" class:on={active.italic} disabled={plain} title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed={active.italic} onclick={() => run('italic')}><i class="serif">I</i></button>
-    <button class="tool" class:on={active.underline} disabled={plain || active.underline === null} title={active.underline === null ? NO_MD : 'Underline (Ctrl+U)'} aria-label="Underline" aria-pressed={!!active.underline} onclick={() => run('underline')}><u>U</u></button>
-    <button class="tool" class:on={active.strike} disabled={plain} title="Strikethrough (Ctrl+Shift+X)" aria-label="Strikethrough" aria-pressed={active.strike} onclick={() => run('strike')}><s>S</s></button>
-    <span class="sep"></span>
-    <button class="tool" class:on={active.bullet} disabled={plain || active.cell} title="Bulleted list (Ctrl+Shift+8)" aria-label="Bulleted list" aria-pressed={active.bullet} onclick={() => run('bullet')}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="7" r="1.5" fill="currentColor" /><circle cx="5.5" cy="12" r="1.5" fill="currentColor" /><circle cx="5.5" cy="17" r="1.5" fill="currentColor" /><path d="M10 7h10M10 12h10M10 17h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
-    </button>
-    <button class="tool" class:on={active.ordered} disabled={plain || active.cell} title="Numbered list (Ctrl+Shift+7)" aria-label="Numbered list" aria-pressed={active.ordered} onclick={() => run('ordered')}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><text x="2.6" y="9.2" font-size="6.6" font-family="Inter Variable, sans-serif" font-weight="600" fill="currentColor">1</text><text x="2.6" y="14.7" font-size="6.6" font-family="Inter Variable, sans-serif" font-weight="600" fill="currentColor">2</text><text x="2.6" y="20.2" font-size="6.6" font-family="Inter Variable, sans-serif" font-weight="600" fill="currentColor">3</text><path d="M10 7h10M10 12.5h10M10 18h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
-    </button>
-    <button class="tool" class:on={active.task} disabled={plain || active.cell} title="Checklist (Ctrl+Shift+9)" aria-label="Checklist" aria-pressed={active.task} onclick={() => run('task')}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M4.9 7.6l1.3 1.3 2.2-2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /><rect x="3.5" y="13.5" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M13 7.5h7.5M13 16.5h7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
-    </button>
-    <button class="tool" class:on={active.quote} disabled={plain || active.cell} title="Quote (Ctrl+Shift+B)" aria-label="Quote" aria-pressed={active.quote} onclick={() => run('quote')}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.7" /><path d="M10 8h10M10 12h10M10 16h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
-    </button>
-    <span class="sep"></span>
-    <button class="tool" class:on={active.link} disabled={plain || active.cell} title="Link (Ctrl+K)" aria-label="Link" aria-pressed={active.link} onclick={openLink}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 13.8a3.6 3.6 0 0 0 5.1 0l3.1-3.1a3.6 3.6 0 0 0-5.1-5.1l-1.1 1.1M13.8 10.2a3.6 3.6 0 0 0-5.1 0l-3.1 3.1a3.6 3.6 0 0 0 5.1 5.1l1.1-1.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
-    </button>
-    <button class="tool" class:on={active.table} disabled={plain} title={active.table ? 'Rows and columns' : 'Table'} aria-label="Table" aria-pressed={!!active.table} aria-expanded={tableMenu} onclick={tableButton}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M3.5 10h17M3.5 14.5h17M9.5 5v14M15 5v14" stroke="currentColor" stroke-width="1.4" /></svg>
-    </button>
-    <button class="tool" disabled={plain || active.cell} title={kind === 'md' ? 'Picture: written as ![name](where), shown as the picture' : 'Picture (or paste or drop one in)'} aria-label="Picture" onclick={pickPicture}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="9" cy="10" r="1.7" fill="currentColor" /><path d="M4.5 17.5l4.8-4.6 3.2 3 3.1-2.9 3.9 3.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-    </button>
-    <span class="sep"></span>
-    <button class="tool" disabled={!active.undo} title="Undo (Ctrl+Z)" aria-label="Undo" onclick={() => run('undo')}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5L4.5 11 9 15.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M5 11h9a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
-    </button>
-    <button class="tool" disabled={!active.redo} title="Redo (Ctrl+Y)" aria-label="Redo" onclick={() => run('redo')}>
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M19 11h-9a5 5 0 0 0 0 10h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
-    </button>
-
-    {#if linking}
-      <form class="linkbox" onsubmit={applyLink}>
-        <input placeholder="Link address, e.g. example.com" bind:value={linking.href} spellcheck="false" aria-label="Link address" />
-        <button type="submit" class="btn small primary">{active.link ? 'Change' : 'Add link'}</button>
-        {#if active.link}<button type="button" class="btn small" onclick={removeLink}>Remove</button>{/if}
-      </form>
-    {/if}
-    {#if tableMenu}
-      <button class="scrim" aria-label="Close the table menu" onclick={() => (tableMenu = false)}></button>
-      <div class="menu tablemenu" role="menu">
-        <button role="menuitem" onclick={() => tableAction('rowAbove')}>Add a row above</button>
-        <button role="menuitem" onclick={() => tableAction('rowBelow')}>Add a row below</button>
-        <button role="menuitem" onclick={() => tableAction('colLeft')}>Add a column to the left</button>
-        <button role="menuitem" onclick={() => tableAction('colRight')}>Add a column to the right</button>
-        <hr />
-        <button role="menuitem" disabled={kind === 'md'} title={kind === 'md' ? 'A Markdown table always has its header row' : undefined} onclick={() => tableAction('headerRow')}>Header row</button>
-        <hr />
-        <button role="menuitem" onclick={() => tableAction('delRow')}>Delete the row</button>
-        <button role="menuitem" onclick={() => tableAction('delCol')}>Delete the column</button>
-        <button role="menuitem" onclick={() => tableAction('delTable')}>Delete the table</button>
-      </div>
-    {/if}
-  </div>
-
   {#if menuOpen}
     <button class="scrim" aria-label="Close the menu" onclick={() => (menuOpen = false)}></button>
     <div class="menu" role="menu">
@@ -723,9 +686,93 @@
 
   <div class="body">
     {#if settings.outline}
-      <Outline {heads} here={view ? null : here} readonly={!!view} width={settings.outlineWidth || 248} onresize={(w) => (settings = { ...settings, outlineWidth: w })} onresized={async (w) => { settings = await writ.setSettings({ outlineWidth: w }); }} onjump={(pos) => (view ? jumpInView(pos) : doc.goTo(pos))} onfold={(pos) => (doc.toggleFold(pos), refresh())} onmove={(from, to) => (doc.moveSection(from, to), refresh())} />
+      <Outline {heads} {here} readonly={!!view} width={settings.outlineWidth || 248} onresize={(w) => (settings = { ...settings, outlineWidth: w })} onresized={async (w) => { settings = await writ.setSettings({ outlineWidth: w }); }} onjump={(pos) => (view ? jumpInView(pos) : doc.goTo(pos))} onfold={(pos) => (doc.toggleFold(pos), refresh())} onmove={(from, to) => (doc.moveSection(from, to), refresh())} />
     {/if}
-    <div class="desk" bind:this={desk} onmousedown={deskClick} role="presentation">
+    <div class="desk" bind:this={desk} onmousedown={deskClick} onscroll={deskScroll} role="presentation">
+      <!-- the toolbar: a card floating over the page, as wide as the sheet (The Scriptorium's, 1.0) -->
+      {#if view}
+        <div class="viewbar">
+          <span>As laid out in Word{viewPages ? ` · ${viewPages} ${viewPages === 1 ? 'page' : 'pages'}` : ''} · read only</span>
+          {#if settings.dark}
+            <!-- at night: the pages dark too, or white as printed (remembered) -->
+            <button class="btn small ghost" title={settings.darkPages ? 'Show the pages white, as printed' : 'Show the pages dark, like the rest of Writ'} onclick={async () => { settings = await writ.setSettings({ darkPages: !settings.darkPages }); }}>{settings.darkPages ? 'Pages: dark' : 'Pages: as printed'}</button>
+          {/if}
+          <button class="btn small primary" title="Write in it on Writ’s own page (Ctrl+E)" onclick={editHere}>Edit</button>
+          <button class="tool" title="Focus mode: nothing but the pages (F11)" aria-label="Focus mode" onclick={toggleFocus}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9V5.8c0-.7.6-1.3 1.3-1.3H9M15 4.5h3.2c.7 0 1.3.6 1.3 1.3V9M19.5 15v3.2c0 .7-.6 1.3-1.3 1.3H15M9 19.5H5.8c-.7 0-1.3-.6-1.3-1.3V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+      {/if}
+      <div class="tools" class:off={plain} role="toolbar" aria-label="Formatting" hidden={!!view} style:width="{Math.round((794 * zoom) / 100)}px">
+        <select class="style" title="Paragraph style" aria-label="Paragraph style" value={active.style} disabled={plain || active.cell} onchange={(e) => setStyle(e.currentTarget.value)}>
+          <option value="p">Text</option>
+          <option value="h1">Heading 1</option>
+          <option value="h2">Heading 2</option>
+          <option value="h3">Heading 3</option>
+        </select>
+        <span class="sep"></span>
+        <button class="tool" class:on={active.bold} disabled={plain} title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed={active.bold} onclick={() => run('bold')}><b>B</b></button>
+        <button class="tool" class:on={active.italic} disabled={plain} title="Italic (Ctrl+I)" aria-label="Italic" aria-pressed={active.italic} onclick={() => run('italic')}><i class="serif">I</i></button>
+        <button class="tool" class:on={active.underline} disabled={plain || active.underline === null} title={active.underline === null ? NO_MD : 'Underline (Ctrl+U)'} aria-label="Underline" aria-pressed={!!active.underline} onclick={() => run('underline')}><u>U</u></button>
+        <button class="tool" class:on={active.strike} disabled={plain} title="Strikethrough (Ctrl+Shift+X)" aria-label="Strikethrough" aria-pressed={active.strike} onclick={() => run('strike')}><s>S</s></button>
+        <span class="sep"></span>
+        <button class="tool" class:on={active.bullet} disabled={plain || active.cell} title="Bulleted list (Ctrl+Shift+8)" aria-label="Bulleted list" aria-pressed={active.bullet} onclick={() => run('bullet')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="7" r="1.5" fill="currentColor" /><circle cx="5.5" cy="12" r="1.5" fill="currentColor" /><circle cx="5.5" cy="17" r="1.5" fill="currentColor" /><path d="M10 7h10M10 12h10M10 17h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+        </button>
+        <button class="tool" class:on={active.ordered} disabled={plain || active.cell} title="Numbered list (Ctrl+Shift+7)" aria-label="Numbered list" aria-pressed={active.ordered} onclick={() => run('ordered')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><text x="2.6" y="9.2" font-size="6.6" font-family="Inter Variable, sans-serif" font-weight="600" fill="currentColor">1</text><text x="2.6" y="14.7" font-size="6.6" font-family="Inter Variable, sans-serif" font-weight="600" fill="currentColor">2</text><text x="2.6" y="20.2" font-size="6.6" font-family="Inter Variable, sans-serif" font-weight="600" fill="currentColor">3</text><path d="M10 7h10M10 12.5h10M10 18h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+        </button>
+        <button class="tool" class:on={active.task} disabled={plain || active.cell} title="Checklist (Ctrl+Shift+9)" aria-label="Checklist" aria-pressed={active.task} onclick={() => run('task')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M4.9 7.6l1.3 1.3 2.2-2.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /><rect x="3.5" y="13.5" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M13 7.5h7.5M13 16.5h7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+        </button>
+        <button class="tool" class:on={active.quote} disabled={plain || active.cell} title="Quote (Ctrl+Shift+B)" aria-label="Quote" aria-pressed={active.quote} onclick={() => run('quote')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.7" /><path d="M10 8h10M10 12h10M10 16h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+        </button>
+        <span class="sep"></span>
+        <button class="tool" class:on={active.link} disabled={plain || active.cell} title="Link (Ctrl+K)" aria-label="Link" aria-pressed={active.link} onclick={openLink}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.2 13.8a3.6 3.6 0 0 0 5.1 0l3.1-3.1a3.6 3.6 0 0 0-5.1-5.1l-1.1 1.1M13.8 10.2a3.6 3.6 0 0 0-5.1 0l-3.1 3.1a3.6 3.6 0 0 0 5.1 5.1l1.1-1.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+        </button>
+        <button class="tool" class:on={active.table} disabled={plain} title={active.table ? 'Rows and columns' : 'Table'} aria-label="Table" aria-pressed={!!active.table} aria-expanded={tableMenu} onclick={tableButton}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M3.5 10h17M3.5 14.5h17M9.5 5v14M15 5v14" stroke="currentColor" stroke-width="1.4" /></svg>
+        </button>
+        <button class="tool" disabled={plain || active.cell} title={kind === 'md' ? 'Picture: written as ![name](where), shown as the picture' : 'Picture (or paste or drop one in)'} aria-label="Picture" onclick={pickPicture}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><circle cx="9" cy="10" r="1.7" fill="currentColor" /><path d="M4.5 17.5l4.8-4.6 3.2 3 3.1-2.9 3.9 3.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </button>
+        <span class="sep"></span>
+        <button class="tool" disabled={!active.undo} title="Undo (Ctrl+Z)" aria-label="Undo" onclick={() => run('undo')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5L4.5 11 9 15.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M5 11h9a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+        </button>
+        <button class="tool" disabled={!active.redo} title="Redo (Ctrl+Y)" aria-label="Redo" onclick={() => run('redo')}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M19 11h-9a5 5 0 0 0 0 10h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+        </button>
+        <span class="spring"></span>
+        <button class="tool" title="Focus mode: nothing but the page (F11)" aria-label="Focus mode" onclick={toggleFocus}>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9V5.8c0-.7.6-1.3 1.3-1.3H9M15 4.5h3.2c.7 0 1.3.6 1.3 1.3V9M19.5 15v3.2c0 .7-.6 1.3-1.3 1.3H15M9 19.5H5.8c-.7 0-1.3-.6-1.3-1.3V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </button>
+
+        {#if linking}
+          <form class="linkbox" onsubmit={applyLink}>
+            <input placeholder="Link address, e.g. example.com" bind:value={linking.href} spellcheck="false" aria-label="Link address" />
+            <button type="submit" class="btn small primary">{active.link ? 'Change' : 'Add link'}</button>
+            {#if active.link}<button type="button" class="btn small" onclick={removeLink}>Remove</button>{/if}
+          </form>
+        {/if}
+        {#if tableMenu}
+          <button class="scrim" aria-label="Close the table menu" onclick={() => (tableMenu = false)}></button>
+          <div class="menu tablemenu" role="menu">
+            <button role="menuitem" onclick={() => tableAction('rowAbove')}>Add a row above</button>
+            <button role="menuitem" onclick={() => tableAction('rowBelow')}>Add a row below</button>
+            <button role="menuitem" onclick={() => tableAction('colLeft')}>Add a column to the left</button>
+            <button role="menuitem" onclick={() => tableAction('colRight')}>Add a column to the right</button>
+            <hr />
+            <button role="menuitem" disabled={kind === 'md'} title={kind === 'md' ? 'A Markdown table always has its header row' : undefined} onclick={() => tableAction('headerRow')}>Header row</button>
+            <hr />
+            <button role="menuitem" onclick={() => tableAction('delRow')}>Delete the row</button>
+            <button role="menuitem" onclick={() => tableAction('delCol')}>Delete the column</button>
+            <button role="menuitem" onclick={() => tableAction('delTable')}>Delete the table</button>
+          </div>
+        {/if}
+      </div>
       {#if finding}
         {#key finding.at}
           <FindBar doc={view ? viewFind : doc} replace={finding.replace} seed={finding.seed} onclose={() => ((finding = null), !view && doc.focus())} />
@@ -900,16 +947,32 @@
   }
 
   /* ---------- the toolbar ---------- */
-  .tools {
-    flex: none;
-    position: relative;
+  /* a card floating over the page (The Scriptorium's, 1.0): as wide as the sheet, centred on it, and
+     still at the top of the desk while the pages scroll under it (flush with the top bar then, so the
+     page never shows above it) */
+  .tools,
+  .viewbar {
+    position: sticky;
+    top: -10px; /* (the desk's own top padding) */
+    z-index: 11;
     display: flex;
     align-items: center;
-    justify-content: center;
     gap: 2px;
-    height: 42px;
-    padding: 0 12px 4px;
-    border-bottom: 1px solid var(--line);
+    max-width: 100%;
+    height: 44px;
+    margin: 0 auto 18px;
+    padding: 0 7px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.6);
+  }
+  .tools[hidden],
+  .viewbar[hidden] {
+    display: none;
+  }
+  .spring {
+    flex: 1;
   }
   .style {
     height: 30px;
@@ -1017,16 +1080,11 @@
 
   /* ---------- the "as Word" view ---------- */
   .viewbar {
-    flex: none;
-    height: 42px;
-    padding: 0 12px 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    width: fit-content;
     gap: 12px;
+    padding: 0 7px 0 16px;
     color: var(--muted);
     font-size: 12.5px;
-    border-bottom: 1px solid var(--line);
   }
   .wordview {
     display: flex;
@@ -1060,6 +1118,16 @@
   .wordview.dark-pages :global(section.docx img),
   .wordview.dark-pages :global(section.docx svg image) {
     filter: contrast(1.389) hue-rotate(180deg) invert(1);
+  }
+  /* on the slate page: the same turn without the warmth, and the paper tinted the palest blue first,
+     so it comes out The Scriptorium's slate (about #20242f) once turned; pictures turned back as before */
+  :global([data-theme='dark'][data-page='slate']) .wordview.dark-pages :global(section.docx) {
+    background-color: rgb(232, 238, 255) !important;
+    filter: invert(1) hue-rotate(180deg) contrast(0.8) brightness(0.88) drop-shadow(0 2px 10px rgba(0, 0, 0, 0.55));
+  }
+  :global([data-page='slate']) .wordview.dark-pages :global(section.docx img),
+  :global([data-page='slate']) .wordview.dark-pages :global(section.docx svg image) {
+    filter: brightness(1.136) contrast(1.25) hue-rotate(180deg) invert(1);
   }
 
   /* ---------- focus mode: nothing but the writing ---------- */
@@ -1162,7 +1230,9 @@
     min-width: 0;
     overflow: auto;
     position: relative;
-    padding: 28px 28px 22vh;
+    padding: 10px 28px 22vh;
+    /* (a heading gone to lands just under the floating toolbar, not behind it) */
+    scroll-padding-top: 56px;
     /* the lamplight on the night-studio desk (The Scriptorium's), still while the pages scroll */
     background: radial-gradient(ellipse 70% 55% at 50% 30%, var(--desk-glow) 0%, var(--bg) 70%);
   }

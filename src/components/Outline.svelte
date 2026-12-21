@@ -48,6 +48,24 @@
     return out;
   });
   const top = $derived(heads.length ? Math.min(...heads.map((h) => h.level)) : 1);
+  // headings with subheadings under them (1.0, as The Scriptorium): only these show their fold arrow
+  // all the time; a heading with only writing under it shows it when the mouse is on the row
+  const parents = $derived.by(() => {
+    const out = new Set();
+    heads.forEach((h, i) => heads[i + 1] && heads[i + 1].level > h.level && out.add(h.pos));
+    return out;
+  });
+
+  // the lit row (the section the cursor or the view is in) is kept in sight in a long outline
+  let list = $state();
+  $effect(() => {
+    if (here == null || !list) return;
+    const row = list.querySelector('.row.on');
+    if (!row) return;
+    const r = row.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    if (r.top < box.top + 20 || r.bottom > box.bottom - 40) list.scrollTop += r.top - box.top - list.clientHeight / 3;
+  });
 
   function start(e, h) {
     dragging = h.pos;
@@ -80,7 +98,7 @@
   {#if !heads.length}
     <p class="empty">Headings you write appear here, to move around the document by.</p>
   {:else}
-    <div class="list" role="list" ondragleave={(e) => !e.currentTarget.contains(e.relatedTarget) && (dropAt = undefined)}>
+    <div class="list" role="list" bind:this={list} ondragleave={(e) => !e.currentTarget.contains(e.relatedTarget) && (dropAt = undefined)}>
       {#each visible as h (h.pos)}
         <div
           class="row lv{h.level}"
@@ -95,7 +113,7 @@
           ondrop={drop}
           ondragend={end}
         >
-          <button class="tw" class:folded={h.folded} class:none={!h.hasSection || readonly} disabled={readonly} tabindex={h.hasSection && !readonly ? 0 : -1} title={h.folded ? 'Show this section' : 'Fold this section away'} aria-label={h.folded ? 'Unfold' : 'Fold'} onclick={() => onfold(h.pos)}>
+          <button class="tw" class:folded={h.folded} class:quiet={!parents.has(h.pos) && !h.folded} class:none={!h.hasSection || readonly} disabled={readonly} tabindex={h.hasSection && !readonly ? 0 : -1} title={h.folded ? 'Show this section' : 'Fold this section away'} aria-label={h.folded ? 'Unfold' : 'Fold'} onclick={() => onfold(h.pos)}>
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </button>
           <button class="tx" title={h.text} onclick={() => onjump(h.pos)}>{h.text || 'Untitled heading'}</button>
@@ -114,6 +132,9 @@
     flex-direction: column;
     border-right: 1px solid var(--line);
     min-height: 0;
+    /* a step lighter than the desk, so the pane and the page both stand out from it (1.0, his wish,
+       The Scriptorium's shelf) */
+    background: var(--surface);
   }
   /* a few pixels either side of the border take the drag; the border itself lights up in the accent */
   .edge {
@@ -231,6 +252,13 @@
   }
   .tw.folded svg {
     transform: rotate(-90deg);
+  }
+  .tw.quiet {
+    opacity: 0;
+  }
+  .row:hover .tw.quiet,
+  .tw.quiet:focus-visible {
+    opacity: 1;
   }
   .tw.none {
     visibility: hidden;

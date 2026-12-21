@@ -153,7 +153,52 @@ function report() {
   await w.evaluate(() => document.querySelector('.writ-doc .page-turn.block').scrollIntoView({ block: 'center' }));
   await wait(150);
   await w.screenshot({ path: `${shots}/pg-03-dark.png` });
-  await w.evaluate(() => window.writ.setSettings({ theme: 'light' }));
+  // ---- the slate page (1.0, his choice): The Scriptorium's director sheet ----
+  await w.evaluate(() => window.writ.setSettings({ nightPage: 'slate' }));
+  await wait(300);
+  const slate = await w.evaluate(() => ({ paper: getComputedStyle(document.querySelector('.sheet')).backgroundColor, page: document.documentElement.dataset.page }));
+  check('the slate page: a cool slate sheet at night (#20242f)', slate.paper === 'rgb(32, 36, 47)' && slate.page === 'slate', slate);
+  await w.screenshot({ path: `${shots}/pg-04-slate.png` });
+  await w.evaluate(() => window.writ.setSettings({ theme: 'light', nightPage: 'paper' }));
+  await wait(200);
+  check('…and by day the page is vellum whatever the night page is', await w.evaluate(() => getComputedStyle(document.querySelector('.sheet')).backgroundColor === 'rgb(232, 223, 202)'));
+
+  // ---- The Scriptorium's details (1.0): the floating toolbar, the pane, the lit section ----
+  const bar = await w.evaluate(() => {
+    const t = document.querySelector('.tools');
+    const s = document.querySelector('.sheet').getBoundingClientRect();
+    const r = t.getBoundingClientRect();
+    return { inDesk: !!t.closest('.desk'), sticky: getComputedStyle(t).position, width: r.width, sheet: s.width, left: r.left, sheetLeft: s.left, focus: !!t.querySelector('[aria-label="Focus mode"]') };
+  });
+  check('the toolbar floats over the page as a card, as wide as the sheet and centred on it, with a Focus mode button', bar.inDesk && bar.sticky === 'sticky' && Math.abs(bar.width - bar.sheet) < 1 && Math.abs(bar.left - bar.sheetLeft) < 1 && bar.focus, bar);
+  await w.evaluate(() => (document.querySelector('.desk').scrollTop = 6000));
+  await wait(300);
+  const stuck = await w.evaluate(() => ({ tools: document.querySelector('.tools').getBoundingClientRect().top, desk: document.querySelector('.desk').getBoundingClientRect().top }));
+  check('…still at the top of the desk while the pages scroll under it', Math.abs(stuck.tools - stuck.desk) < 1, stuck);
+  const pane = await w.evaluate(() => ({ pane: getComputedStyle(document.querySelector('.outline')).backgroundColor, desk: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() }));
+  check('the outline is a pane a step lighter than the desk', pane.pane === 'rgb(29, 33, 43)', pane);
+  const lit = await w.evaluate(() => {
+    const y = document.querySelector('.desk').getBoundingClientRect().top + 140;
+    const above = [...document.querySelectorAll('.writ-doc h1, .writ-doc h2, .writ-doc h3')].filter((h) => h.getBoundingClientRect().top <= y);
+    return { row: document.querySelector('.outline .row.on .tx')?.textContent, want: above.at(-1)?.textContent };
+  });
+  check('…lighting the section in view while scrolling', lit.row && lit.row === lit.want, lit);
+  await w.locator('.writ-doc h2', { hasText: 'Part 2: the matters' }).click();
+  await wait(300);
+  check('…and the section the cursor is in once it is clicked', (await w.locator('.outline .row.on .tx').innerText()) === 'Part 2: the matters');
+  await w.locator('.outline .tx', { hasText: 'Note 8' }).click();
+  await wait(300);
+  const jumped = await w.evaluate(() => ({ h: [...document.querySelectorAll('.writ-doc h3')].find((h) => h.textContent === 'Note 8').getBoundingClientRect().top, bar: document.querySelector('.tools').getBoundingClientRect().bottom }));
+  check('…a heading gone to from the outline lands just under the toolbar, not behind it', jumped.h > jumped.bar && jumped.h < jumped.bar + 40, jumped);
+  check('…lit in the outline', (await w.locator('.outline .row.on .tx').innerText()) === 'Note 8');
+  await w.mouse.move(900, 500);
+  await wait(150);
+  const arrows = await w.evaluate(() => [...document.querySelectorAll('.outline .row')].map((r) => [r.querySelector('.tx').textContent, getComputedStyle(r.querySelector('.tw')).opacity]));
+  check('fold arrows only where there are subheadings (a heading with only writing under it shows one on hover)', arrows.filter(([t]) => /^Note/.test(t)).every(([, o]) => o === '0') && arrows.filter(([t]) => !/^Note/.test(t)).every(([, o]) => o === '1'), arrows);
+  await w.locator('.outline .row', { hasText: 'Note 3' }).hover();
+  await wait(150);
+  check('…and on hover', (await w.locator('.outline .row', { hasText: 'Note 3' }).locator('.tw').evaluate((e) => getComputedStyle(e).opacity)) === '1');
+  await w.screenshot({ path: `${shots}/pg-05-scriptorium.png` });
 
   check('no errors on the page', errs.length === 0, errs);
   await app.close();

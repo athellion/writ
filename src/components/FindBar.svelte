@@ -91,13 +91,14 @@
 
 <style>
   .holder {
+    /* (just under the floating toolbar, at the desk's right) */
     position: sticky;
-    top: -16px;
+    top: 44px;
     z-index: 12;
     float: right;
     height: 0;
     width: 360px;
-    margin: -16px -8px 0 0;
+    margin: 0 -8px 0 0;
   }
   .find {
     width: 360px;

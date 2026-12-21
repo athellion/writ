@@ -38,7 +38,8 @@ original idea and everything decided before it was built.
   `topOf()` in both editors; in the Word view always the view), kept in sight in a long outline; fold
   arrows shown only on headings with subheadings (others on hover); a third night page, **Slate**
   (`nightPage: 'slate'`, `data-page="slate"`: The Scriptorium's director sheet `#20242f`, chalk ink,
-  gilt), the Word view's dark pages turned slate too. The editors keep the cursor clear of the
+  gilt), the Word view's dark pages turned slate too; a page button in the title bar goes Day → Night →
+  Slate → Day (`nextPage()`, his wish; Like Windows stays in Settings). The editors keep the cursor clear of the
   floating toolbar (ProseMirror `scrollMargin`, CodeMirror `scrollMargins`, the desk's
   `scroll-padding-top`). The word count stays in the status line (his choice).
 - **Georgia, one face throughout** (1.0, his wish): on the sheet, in Markdown mode, in the .docx and in

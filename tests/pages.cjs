@@ -200,6 +200,21 @@ function report() {
   check('…and on hover', (await w.locator('.outline .row', { hasText: 'Note 3' }).locator('.tw').evaluate((e) => getComputedStyle(e).opacity)) === '1');
   await w.screenshot({ path: `${shots}/pg-05-scriptorium.png` });
 
+  // ---- the page button in the title bar: Day → Night → Slate → Day (his wish) ----
+  const paper = () => w.evaluate(() => getComputedStyle(document.querySelector('.sheet')).backgroundColor);
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    seen.push([await w.locator('.top .page').getAttribute('data-page'), await paper()]);
+    await w.locator('.top .page').click();
+    await wait(250);
+  }
+  check('the page button in the title bar goes Day, Night, Slate and back to Day', JSON.stringify(seen) === JSON.stringify([['day', 'rgb(232, 223, 202)'], ['night', 'rgb(42, 34, 27)'], ['slate', 'rgb(32, 36, 47)'], ['day', 'rgb(232, 223, 202)']]), seen);
+  await w.locator('.top .page').click(); // (night after the round: one more, slate)
+  await wait(250);
+  await w.screenshot({ path: `${shots}/pg-06-page-button.png`, clip: { x: 0, y: 0, width: 1300, height: 160 } });
+  check('…and it is remembered in the settings', await w.evaluate(async () => { const s = await window.writ.setSettings({}); return s.theme === 'dark' && s.nightPage === 'slate'; }));
+  await w.evaluate(() => window.writ.setSettings({ theme: 'light', nightPage: 'paper' }));
+
   check('no errors on the page', errs.length === 0, errs);
   await app.close();
   console.log(fails ? `\n${fails} FAILED` : '\nall passed');

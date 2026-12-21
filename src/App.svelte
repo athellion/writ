@@ -65,6 +65,15 @@
   let here = $state(null);
   let count = $state({ words: 0, section: null, chosen: 0 });
 
+  // The page button in the title bar (his wish, 21 December 2026): Day page → Night page → Slate page
+  // and round again. It sets the look outright; "Like Windows" stays in Settings.
+  const pageNow = $derived(!settings.dark ? 'day' : settings.nightPage === 'slate' ? 'slate' : 'night');
+  const PAGE_NAMES = { day: 'Day page', night: 'Night page', slate: 'Slate page' };
+  async function nextPage() {
+    const next = { day: { theme: 'dark', nightPage: 'paper' }, night: { theme: 'dark', nightPage: 'slate' }, slate: { theme: 'light' } }[pageNow];
+    settings = await writ.setSettings(next);
+  }
+
   function look(s) {
     document.documentElement.dataset.theme = s.dark ? 'dark' : 'light';
     document.documentElement.dataset.page = s.nightPage === 'slate' ? 'slate' : 'paper';
@@ -630,6 +639,18 @@
       <button class="kind" class:on={plain} title={plain ? 'Showing the plain text of the file. Click (or Ctrl+Shift+M) to show it formatted again.' : 'Markdown mode: the text is the file, drawn as it reads. Click (or Ctrl+Shift+M) to see the plain text.'} onclick={togglePlain}>{plain ? 'Plain text' : 'Markdown'}</button>
     {/if}
     <span class="gap"></span>
+    <button class="btn icon page" title="{PAGE_NAMES[pageNow]}: click for the {PAGE_NAMES[{ day: 'night', night: 'slate', slate: 'day' }[pageNow]].toLowerCase()}" aria-label="The page: {PAGE_NAMES[pageNow]}" data-page={pageNow} onclick={nextPage}>
+      {#if pageNow === 'day'}
+        <!-- the sun: the vellum page -->
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+      {:else if pageNow === 'night'}
+        <!-- the moon: warm dark paper -->
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></svg>
+      {:else}
+        <!-- the moon on a slate: The Scriptorium's director sheet -->
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M16.4 13.6a4.8 4.8 0 0 1-6-6 4.8 4.8 0 1 0 6 6z" fill="currentColor" /></svg>
+      {/if}
+    </button>
     <button class="btn icon" class:on={settings.outline} title={settings.outline ? 'Hide the outline (Ctrl+\\)' : 'Show the outline (Ctrl+\\)'} aria-label="Outline" aria-pressed={settings.outline} onclick={toggleOutline}>
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7" /><path d="M9 4.5v15" stroke="currentColor" stroke-width="1.7" /><path d="M5.6 8.5h1.6M5.6 11.5h1.6M5.6 14.5h1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
     </button>

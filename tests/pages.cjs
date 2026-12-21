@@ -174,7 +174,8 @@ function report() {
   await w.evaluate(() => (document.querySelector('.desk').scrollTop = 6000));
   await wait(300);
   const stuck = await w.evaluate(() => ({ tools: document.querySelector('.tools').getBoundingClientRect().top, desk: document.querySelector('.desk').getBoundingClientRect().top }));
-  check('…still at the top of the desk while the pages scroll under it', Math.abs(stuck.tools - stuck.desk) < 1, stuck);
+  check('…still a little below the title bar\'s line while the pages scroll under it', Math.abs(stuck.tools - stuck.desk - 14) < 1, stuck);
+  check('a fine line across the whole window under the title bar', await w.evaluate(() => { const t = document.querySelector('.top'); const c = getComputedStyle(t); return c.borderBottomWidth === '1px' && c.borderBottomStyle === 'solid' && Math.abs(t.getBoundingClientRect().width - innerWidth) < 1 && t.getBoundingClientRect().height === 40; }));
   const pane = await w.evaluate(() => ({ pane: getComputedStyle(document.querySelector('.outline')).backgroundColor, desk: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() }));
   check('the outline is a pane a step lighter than the desk', pane.pane === 'rgb(29, 33, 43)', pane);
   const lit = await w.evaluate(() => {

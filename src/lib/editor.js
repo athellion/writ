@@ -359,8 +359,8 @@ export function createEditor(element, { html = '', onChange, onSelection, onTran
     editorProps: {
       attributes: { class: 'writ-doc', spellcheck: 'false' },
       // (the floating toolbar covers the top of the desk: the cursor is kept clear of it)
-      scrollMargin: { top: 60, bottom: 20, left: 5, right: 5 },
-      scrollThreshold: { top: 60, bottom: 20, left: 5, right: 5 },
+      scrollMargin: { top: 74, bottom: 20, left: 5, right: 5 },
+      scrollThreshold: { top: 74, bottom: 20, left: 5, right: 5 },
       // a picture pasted or dropped in goes into the document (a picture file dropped anywhere else on
       // the window opens nothing: see App.svelte)
       handlePaste(view, event) {

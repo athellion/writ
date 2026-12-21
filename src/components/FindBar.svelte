@@ -93,7 +93,7 @@
   .holder {
     /* (just under the floating toolbar, at the desk's right) */
     position: sticky;
-    top: 44px;
+    top: 58px;
     z-index: 12;
     float: right;
     height: 0;

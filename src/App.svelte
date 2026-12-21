@@ -892,6 +892,7 @@
   }
   .top {
     flex: none;
+    box-sizing: border-box;
     height: var(--topbar);
     display: flex;
     align-items: center;
@@ -899,6 +900,9 @@
     /* room on the right for Windows' own minimise / maximise / close */
     padding: 0 148px 0 14px;
     -webkit-app-region: drag;
+    /* a fine line across the whole window: the title bar above, the outline and the desk below (his
+       decision, 1.1.1: the pane had no top edge and looked unfinished) */
+    border-bottom: 1px solid var(--line);
   }
   .top button {
     -webkit-app-region: no-drag;
@@ -974,7 +978,8 @@
   .tools,
   .viewbar {
     position: sticky;
-    top: -10px; /* (the desk's own top padding) */
+    top: 0; /* (it keeps the desk's top padding as room to breathe under the title bar's line; the page
+               slides up past it to the line) */
     z-index: 11;
     display: flex;
     align-items: center;
@@ -1251,9 +1256,9 @@
     min-width: 0;
     overflow: auto;
     position: relative;
-    padding: 10px 28px 22vh;
+    padding: 14px 28px 22vh;
     /* (a heading gone to lands just under the floating toolbar, not behind it) */
-    scroll-padding-top: 56px;
+    scroll-padding-top: 70px;
     /* the lamplight on the night-studio desk (The Scriptorium's), still while the pages scroll */
     background: radial-gradient(ellipse 70% 55% at 50% 30%, var(--desk-glow) 0%, var(--bg) 70%);
   }

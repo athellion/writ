@@ -896,7 +896,7 @@ export function createMdEditor(parent, { text = '', base = null, onChange, onSel
       placeholder('Start writing…'),
       EditorView.lineWrapping,
       // (the floating toolbar covers the top of the desk: the cursor is kept clear of it)
-      EditorView.scrollMargins.of(() => ({ top: 60 })),
+      EditorView.scrollMargins.of(() => ({ top: 74 })),
       EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
       keymap.of([
         { key: 'Enter', run: continueList },
@@ -1180,7 +1180,7 @@ function mdAdapter(view, plainLookC) {
     goTo(pos) {
       const line = st().doc.lineAt(pos);
       const m = /^#+\s*/.exec(line.text);
-      view.dispatch({ selection: { anchor: line.from + (m ? m[0].length : 0) }, effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 24 + 44 }) });
+      view.dispatch({ selection: { anchor: line.from + (m ? m[0].length : 0) }, effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 24 + 58 }) });
       view.focus();
     },
     // find and replace

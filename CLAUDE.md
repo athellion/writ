@@ -41,7 +41,9 @@ original idea and everything decided before it was built.
   gilt), the Word view's dark pages turned slate too; a page button in the title bar goes Day → Night →
   Slate → Day (`nextPage()`, his wish; Like Windows stays in Settings). The editors keep the cursor clear of the
   floating toolbar (ProseMirror `scrollMargin`, CodeMirror `scrollMargins`, the desk's
-  `scroll-padding-top`). The word count stays in the status line (his choice).
+  `scroll-padding-top`). The word count stays in the status line (his choice). A fine line runs under
+  the title bar across the whole window (1.1.1, his decision), and the toolbar card floats 14 px below
+  it, at first and while scrolling, the page sliding up past it to the line.
 - **Georgia, one face throughout** (1.0, his wish): on the sheet, in Markdown mode, in the .docx and in
   Writ's PDFs. (The workspace stands Gelasio in for Georgia.)
 - **Pages on the sheet** (1.0): a Word document's sheet is drawn as A4 pages with a strip of desk

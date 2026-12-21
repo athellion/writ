@@ -6,7 +6,9 @@
   async function set(patch) {
     settings = await window.writ.setSettings(patch);
   }
-  const themes = [['system', 'Like Windows'], ['light', 'Light'], ['dark', 'Dark']];
+  // (the studio around the page is always The Scriptorium's night desk; the look is the page's: vellum
+  // by day, warm dark paper at night)
+  const themes = [['system', 'Like Windows'], ['light', 'Day page'], ['dark', 'Night page']];
 </script>
 
 <div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>

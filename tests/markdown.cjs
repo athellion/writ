@@ -123,6 +123,7 @@ const NOTES = [
   check('…shown with bullets', (await w.locator('.md-bullet').count()) === 5);
   await w.screenshot({ path: `${shots}/md-02-formatting.png` });
 
+  check('Markdown mode has no pages: its sheet runs on (a .md file has none)', (await w.locator('.page-turn').count()) === 0 && !(await w.locator('.sheet.paged').count()));
   // ---- a table: always drawn, its cells written in directly, its lines never shown ----
   const tx = () => w.evaluate(() => window.__writ.text());
   const tblBefore = await tx();

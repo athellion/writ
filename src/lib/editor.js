@@ -16,6 +16,7 @@ import { Placeholder } from '@tiptap/extensions';
 import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import { countWords } from './words.js';
+import { paginate, lineStart, pageTop, BODY, MARGIN, GAP } from './pages.js';
 import { isPicture, readPicture } from './pictures.js';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
@@ -177,7 +178,155 @@ const WritStrike = Strike.extend({
 });
 
 // ---------- the editor ----------
-export function createEditor(element, { html = '', onChange, onSelection, onTransaction, onLinkKey, onFindKey, onOpenLink, placeholder = 'Start writing…' }) {
+// ---------- pages on the sheet (0.3.4) ----------
+// Where pages.js says a page ends, a gap between two sheets is drawn: a block "turn" before the piece
+// that starts the next page (which loses its top margin there), or one inside a paragraph before the
+// line that starts it; a table row that starts a page gets the turn inside its top. Laid out again a
+// moment after each change, and when sections are folded or a picture has loaded.
+const pageKey = new PluginKey('writ-pages');
+
+function turn(kind, page) {
+  const el = document.createElement(kind === 'line' ? 'span' : 'div');
+  el.className = `page-turn ${kind}`;
+  el.dataset.page = String(page);
+  el.contentEditable = 'false';
+  const gap = document.createElement('span');
+  gap.className = 'page-gap';
+  el.append(gap);
+  return el;
+}
+
+// the position just before the node an element on the page is drawn for
+function startOf(view, el) {
+  let pos;
+  try {
+    pos = view.posAtDOM(el, 0);
+  } catch {
+    return null;
+  }
+  const $p = view.state.doc.resolve(pos);
+  for (let d = $p.depth; d >= 1; d--) if (view.nodeDOM($p.before(d)) === el) return $p.before(d);
+  for (const at of [pos, pos - 1]) if (at >= 0 && view.nodeDOM(at) === el) return at;
+  return null;
+}
+
+// the style sheet that holds the table rows' turns (one for the window)
+function rowSheet() {
+  let el = document.getElementById('writ-page-rows');
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'writ-page-rows';
+    document.head.append(el);
+  }
+  return el;
+}
+
+function layoutPages(view, onPages) {
+  if (view.isDestroyed || view.composing) return;
+  const root = view.dom;
+  const sheet = root.closest('.sheet');
+  const width = sheet?.getBoundingClientRect().width;
+  if (!width) return; // (not shown: the Word view, or Markdown mode)
+  const z = width / 794;
+  const desk = root.closest('.desk');
+  const scroll = desk?.scrollTop;
+  const set = (decos) => view.dispatch(view.state.tr.setMeta(pageKey, decos).setMeta('addToHistory', false));
+  set(DecorationSet.empty);
+  const { breaks, pages } = paginate(root, z);
+  view.lastBreaks = breaks.map((b) => `${b.kind}@${b.page}:${Math.round(b.top)}`); // (for the tests)
+  const top0 = root.getBoundingClientRect().top;
+  const decos = [];
+  for (const b of breaks) {
+    if (b.kind === 'line') {
+      const lh = parseFloat(getComputedStyle(b.el).lineHeight) || 24;
+      const at = lineStart(b.el, top0 + (b.top + lh / 4) * z);
+      if (!at) continue;
+      const pos = view.posAtDOM(at.node, at.offset);
+      decos.push(Decoration.widget(pos, () => turn('line', b.page), { side: -1, ignoreSelection: true, key: `turn-${b.page}-line` }));
+      continue;
+    }
+    const pos = startOf(view, b.el);
+    const node = pos == null ? null : view.state.doc.nodeAt(pos);
+    if (!node) continue;
+    if (b.kind === 'row') decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'page-top-row', 'data-page': String(b.page) }));
+    else {
+      decos.push(Decoration.widget(pos, () => turn('block', b.page), { side: -1, ignoreSelection: true, key: `turn-${b.page}-block` }));
+      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'page-top' }));
+    }
+  }
+  set(DecorationSet.create(view.state.doc, decos));
+  // each turn made exactly as tall as brings what follows it to the top of its page, from the top down
+  // (a table row's turn goes into a small style sheet of its own, by page: the editor redraws a row
+  // whose style it didn't set itself)
+  const sheetLeft = sheet.getBoundingClientRect().left;
+  const rowCss = rowSheet();
+  rowCss.textContent = '';
+  for (const el of root.querySelectorAll('.page-turn, tr.page-top-row')) {
+    const k = Number(el.dataset.page);
+    const r = el.getBoundingClientRect();
+    const top = (r.top - root.getBoundingClientRect().top) / z;
+    const h = Math.max(0, pageTop(k) - top);
+    const gapTop = pageTop(k) - MARGIN - GAP - top; // (where the desk shows between the two sheets)
+    if (el.tagName === 'TR') {
+      // (measured from the sheet's own edges, so the paper over the turn covers exactly the sheet)
+      const sr = sheet.getBoundingClientRect();
+      const cell = el.firstElementChild; // (its drawings are placed from inside its border)
+      const left = -(cell.getBoundingClientRect().left - sr.left) / z - cell.clientLeft - 14;
+      rowCss.textContent += `.writ-doc tr.page-top-row[data-page="${k}"] { --turn: ${h}px; --gap-top: ${gapTop}px; --gap-left: ${left}px; --sheet-w: ${sr.width / z}px; }\n`;
+    } else {
+      el.style.height = `${h}px`;
+      const gap = el.firstElementChild;
+      gap.style.top = `${gapTop}px`;
+      gap.style.left = `${-(r.left - sheetLeft) / z - 14}px`;
+    }
+  }
+  if (desk && scroll != null) desk.scrollTop = scroll;
+  onPages?.(pages);
+}
+
+// The plugin: keeps the turns where the text moves them, and asks for a new layout after changes.
+function Pages(onPages) {
+  return Extension.create({
+    name: 'writPages',
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: pageKey,
+          state: {
+            init: () => DecorationSet.empty,
+            apply: (tr, set) => tr.getMeta(pageKey) ?? set.map(tr.mapping, tr.doc),
+          },
+          props: { decorations: (state) => pageKey.getState(state) },
+          view(view) {
+            let timer = 0;
+            const soon = (ms = 120) => {
+              clearTimeout(timer);
+              timer = setTimeout(() => layoutPages(view, onPages), ms);
+            };
+            const loaded = (e) => e.target?.tagName === 'IMG' && soon(0);
+            view.dom.addEventListener('load', loaded, true);
+            view.writPages = () => {
+              clearTimeout(timer);
+              layoutPages(view, onPages);
+            };
+            soon(0);
+            return {
+              update(v, prev) {
+                if (v.state.doc !== prev.doc || foldKey.getState(v.state) !== foldKey.getState(prev)) soon();
+              },
+              destroy() {
+                clearTimeout(timer);
+                view.dom.removeEventListener('load', loaded, true);
+              },
+            };
+          },
+        }),
+      ];
+    },
+  });
+}
+
+export function createEditor(element, { html = '', onChange, onSelection, onTransaction, onLinkKey, onFindKey, onOpenLink, onPages, placeholder = 'Start writing…' }) {
   const editor = new Editor({
     element,
     extensions: [
@@ -204,6 +353,7 @@ export function createEditor(element, { html = '', onChange, onSelection, onTran
       Folding,
       Find,
       Keys({ onLink: onLinkKey, onFind: onFindKey }),
+      ...(onPages ? [Pages(onPages)] : []),
     ],
     content: html,
     editorProps: {
@@ -385,6 +535,8 @@ export function createDocEditor(element, hooks) {
     focus: (where) => editor.commands.focus(where || undefined),
     destroy: () => editor.destroy(),
     replace: (html) => editor.commands.setContent(html, { emitUpdate: false }),
+    // the pages laid out now (rather than a moment after the last change)
+    layoutPages: () => editor.view.writPages?.(),
     // Lets the editor finish its own tidying of a freshly loaded document (it adds an empty line after
     // a last list, heading or table, so there's somewhere to write), so that isn't taken for a change.
     settle: () => editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false)),

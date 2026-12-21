@@ -1,7 +1,9 @@
 // Export as PDF (0.3.0). A hidden window draws the document on Writ's print page (dist/print.html) and
 // Electron prints it to a PDF: the same type and layout as on the sheet in the window, on A4 with
-// 2.5 cm margins, with page numbers when it runs to more than one page. In the "as Word" view, the PDF
-// is the Word file as Word laid it out instead, page by page in its own page size.
+// 2.5 cm margins, and nothing on it that isn't on the sheet (no page numbers of Writ's own: his decision,
+// 21 December 2026, so the PDF looks as the document does on screen). In the "as Word" view, the PDF
+// is the Word file as Word laid it out instead, page by page in its own page size, with the page
+// numbers the file itself has.
 const { BrowserWindow } = require('electron');
 const path = require('path');
 
@@ -10,14 +12,14 @@ const path = require('path');
 // the outline moves around the document. (It needs the PDF's structure, hence the tagged PDF.)
 const OUTLINE = { generateTaggedPDF: true, generateDocumentOutline: true };
 
-// 2.5 cm, in inches (what Electron's printing takes)
-const MARGIN = 2.5 / 2.54;
+// The margins, in inches (what Electron's printing takes): 94 px at the top and foot, as on the sheet,
+// and at the sides whatever leaves the writing exactly the sheet's 606 px wide, so every line breaks
+// where it does on the screen, and the pages where the sheet shows them (0.3.4).
+const TOP = 94 / 96;
+const SIDE = (210 / 25.4 - 606 / 96) / 2;
 
 // How many pages a PDF has (each page is an object of "/Type /Page").
 const pageCount = (bytes) => (Buffer.from(bytes).toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length;
-
-// Page numbers at the foot of each page, small and quiet (drawn in the bottom margin).
-const FOOTER = `<div style="width:100%;text-align:center;font:8.5px 'Segoe UI',Arial,sans-serif;color:#8a7f79;"><span class="pageNumber"></span></div>`;
 
 async function pdfOf({ html, word, title }) {
   const win = new BrowserWindow({
@@ -34,12 +36,9 @@ async function pdfOf({ html, word, title }) {
       const bytes = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 }, ...OUTLINE });
       return { bytes, pages: pageCount(bytes) };
     }
-    const base = { pageSize: 'A4', printBackground: true, margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN }, ...OUTLINE };
-    let bytes = await win.webContents.printToPDF(base);
-    const pages = pageCount(bytes);
-    // more than one page: printed again, with the page numbers
-    if (pages > 1) bytes = await win.webContents.printToPDF({ ...base, displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: FOOTER });
-    return { bytes, pages };
+    const base = { pageSize: 'A4', printBackground: true, margins: { top: TOP, bottom: TOP, left: SIDE, right: SIDE }, ...OUTLINE };
+    const bytes = await win.webContents.printToPDF(base);
+    return { bytes, pages: pageCount(bytes) };
   } finally {
     win.destroy();
   }

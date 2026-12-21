@@ -22,9 +22,25 @@ original idea and everything decided before it was built.
   fonts, colours, spacing, pictures, headers and footers, page by page), read only. **His rule, the
   default:** a file with formatting of its own opens in it; a plain one, and anything Writ saved itself,
   opens on Writ's own page. Edit (Ctrl+E) switches to writing; saving over the original still asks.
-- Look: the **sealed writ** icon (a folded document closed with a glowing wax seal) on **oxblood**
-  (`#4a1d24` tile, exactly as his chosen mock-up; never shifted towards wine). UI accent `#7a2e38` /
-  `#d8939c`.
+- **Look (1.0, his redesign, 21 December 2026): The Scriptorium's.** Its studio around the page
+  (lapis-dark desk `#171a22` with lamplight, panels `#1d212b`, chalk `#ddd5c4`, gilt `#c9a25a` for
+  what's active, Jost for the interface) whatever the time of day; only the page changes: vellum
+  (`#e8dfca`, ink `#2a251f`, rubric `#9b3a2c` for bullets, links and the cursor) by day, warm dark
+  paper (`#2a221b`, ink `#e6dac2`, amber `#d4a35b`) at night ("Day page" / "Night page"). The
+  **sealed writ** icon (a folded document closed with a glowing wax seal) on a **lapis night** tile
+  (`#262c3c` → `#1a1e29` → `#0e1016`, his choice; it was oxblood, too close to Leaf's claret). The
+  installer's accent: Scriptorium's lapis `#34508f` / `#a7b8de`.
+- **Georgia, one face throughout** (1.0, his wish): on the sheet, in Markdown mode, in the .docx and in
+  Writ's PDFs. (The workspace stands Gelasio in for Georgia.)
+- **Pages on the sheet** (1.0): a Word document's sheet is drawn as A4 pages with a strip of desk
+  between them (`src/lib/pages.js`: `paginate()` decides the breaks; a paragraph keeps two lines on
+  each side, a heading goes with what follows, list items, quotes and pictures move whole, a table
+  that fits moves whole, else breaks between rows). editor.js draws them as decorations
+  (`layoutPages`): a turn widget before a block, an inline one at a line start, and for table rows a
+  stylesheet of its own (`#writ-page-rows`: ProseMirror redraws a row whose inline style it didn't
+  set). print.js runs the same `paginate()` and forces the same breaks, so the PDF breaks exactly where
+  the screen does (`#page` is 606 px wide, as the sheet's writing; tables in a `flow-root` wrapper on
+  both). Markdown mode has no pages.
 
 ## The shape
 ```
@@ -37,8 +53,8 @@ electron/docx-write.cjs  the editor's JSON → .docx with docx (Word's own Headi
 electron/textfile.cjs    Markdown files read and written exactly as they were (Jot's: encoding, BOM,
                          line endings)
 electron/images.cjs      a picture's kind and size from its bytes; data: addresses; fitted to the text
-electron/pdf.cjs         Export as PDF: a hidden window prints dist/print.html (A4, 2.5 cm, page
-                         numbers past one page; or the Word view's pages in their own size)
+electron/pdf.cjs         Export as PDF: a hidden window prints dist/print.html (A4, the sheet's
+                         margins, no page numbers added; or the Word view's pages in their own size)
 electron/preload.cjs     window.writ
 src/App.svelte           one document: top bar, toolbar, notices, outline, the sheet, status line,
                          the dialogs (Save changes?, Save over the original?)
@@ -52,6 +68,7 @@ src/lib/mdeditor.js      Markdown mode: CodeMirror 6 over the file's text; the m
 src/lib/convert.js       only when asked: editor JSON → Markdown (Save as .md; says what's lost) and
                          Markdown → HTML for the document editor (marked; Save as .docx, Export)
 src/lib/words.js         the word count both editors use
+src/lib/pages.js         where the sheet's A4 pages break (paginate, lineStart), shared with print.js
 src/lib/pictures.js      a picture file → { src (data:), width, height }; WebP/SVG… redrawn as PNG
 src/lib/wordview.js      the "as Word" view: docx-preview draws the file (renderWord); headings found by
                          their words (Word's style names differ by language)
@@ -65,7 +82,7 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
   kept: Writ opens blank and fresh, like Jot.
 - **Protecting his files:** a .docx with things Writ can't show opens with a notice naming them; Save
   over it asks first (Save a copy… is the main choice). Writ never writes to a file except on Save.
-- The document's own typeface in the .docx is Georgia (on every PC and Mac); Writ shows Literata.
+- The document's own typeface in the .docx is Georgia (on every PC and Mac); Writ shows Georgia too (1.0).
 - Strikethrough is Ctrl+Shift+X (TipTap's Ctrl+Shift+S is Save as here). No spell checking (as Jot).
 - Ctrl+M: Markdown mode on or off (a new document just changes kind; a saved one is saved as the other
   kind, after a dialog saying what won't come along); Ctrl+Shift+M: Markdown mode's plain text. Both
@@ -131,8 +148,9 @@ build/                   icon.svg (+ .png/.ico from scripts/icons.cjs), vestibul
   the marks), relative to the file (`base`), written with `%20` for spaces and a blank line before;
   saved as .docx, the files are read in (`baseDir`); a Word document's pictures can't go into a .md
   (said in the dialog).
-- **Export as PDF** (Ctrl+Shift+E, 0.3.0): Writ's own layout (Literata, as on the sheet) on A4 with
-  2.5 cm margins, page numbers when over one page (printed twice to know); in the Word view, the file
+- **Export as PDF** (Ctrl+Shift+E, 0.3.0): Writ's own layout (Georgia, as on the sheet) on A4,
+  breaking where the sheet's pages do; **no page numbers added** (1.0, his decision: the PDF looks as
+  the screen does); in the Word view, the file
   as Word laid it out (`@page` from its first page, `preferCSSPageSize`).
 - **Focus mode** (F11, Esc leaves): the window full screen, bars, outline and status hidden; Windows'
   own buttons drawn in the page's colour meanwhile; leaving full screen any other way ends it.
@@ -146,6 +164,7 @@ npm install
 npx vite build && xvfb-run -a -s "-screen 0 1600x1000x24" node tests/e2e.cjs        # the document editor
 xvfb-run -a -s "-screen 0 1600x1000x24" node tests/markdown.cjs                      # Markdown mode, switching, tables
 xvfb-run -a -s "-screen 0 1600x1000x24" node tests/stage3.cjs                        # the Word view, pictures, PDF, focus mode
+xvfb-run -a -s "-screen 0 1600x1000x24" node tests/pages.cjs                         # pages on the sheet, the same breaks in the PDF
 node tests/window.cjs        # opening as saved, the window remembered (runs openbox on its own screen)
 CHROMIUM_PATH=/opt/pw-browsers/chromium-*/chrome-linux/chrome node scripts/icons.cjs   # icons
 npm run dist:win     # electron-builder, then Vestibulum (../vestibulum cloned beside Writ)

@@ -319,7 +319,7 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   check('saved: the pictures are Word\'s own pictures in the .docx, at their sizes', imgs.length === 3 && imgs.some((t) => /width="400"/.test(t)) && imgs.some((t) => /width="605"/.test(t)), imgs.map((t) => t.replace(/base64,[^"]+/g, '…')));
   check('…and a file Writ saved itself still opens on Writ\'s page next time', back.formatted === false);
 
-  // Export as PDF, Writ's own layout: a long document gets page numbers
+  // Export as PDF, Writ's own layout: a long document, with no page numbers of Writ's own (his decision, 0.3.4)
   await p.evaluate(() => {
     const para = '<p>' + 'Lorem ipsum dolor sit amet, styret og sameiet. '.repeat(9) + '</p>';
     window.__writ.doc.replace('<h1>Lang rapport</h1>' + para.repeat(40) + window.__writ.html());
@@ -332,7 +332,8 @@ const fixture = (n) => path.join(__dirname, 'fixtures', n);
   const linfo = pdfInfo(longPdf);
   const pages = +/Pages:\s+(\d+)/.exec(linfo)[1];
   check('Export as PDF: Writ\'s own layout on A4, named after the document', pages >= 3 && /\(A4\)/.test(linfo) && /Title:\s+Lang rapport/.test(linfo), linfo);
-  check('…page numbers at the foot, since it runs to several pages', pdfText(longPdf, 2).trim().split('\n').pop().trim() === '2');
+  const foot = pdfText(longPdf, 2).trim().split('\n').pop().trim();
+  check('…and no page numbers added: the PDF looks as the document does on screen (0.3.4)', !/^\d+$/.test(foot) && foot.length > 5, foot);
   check('…its pictures in it', pdfPictures(longPdf) >= 3);
   const lmarks = pdfBookmarks(longPdf);
   check('…and its headings as the PDF\'s bookmarks', lmarks[0] === '1 Lang rapport' && lmarks.length >= 2, lmarks);

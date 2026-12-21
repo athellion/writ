@@ -41,7 +41,7 @@ const sha = (f) => crypto.createHash('sha1').update(fs.readFileSync(f)).digest('
   let d = (await all())[0];
   check('starting with nothing opens one new, empty document', (await all()).length === 1 && !d.path && !d.dirty);
   check('…called "Untitled"', (await w.locator('.top .name').innerText()).trim() === 'Untitled');
-  check('…written in Literata on a sheet of paper', (await w.evaluate(() => getComputedStyle(document.querySelector('.writ-doc')).fontFamily)).includes('Literata') && (await w.locator('.sheet').boundingBox()).width === 794);
+  check('…written in Georgia, the face the Word file is saved in, on a sheet of paper', (await w.evaluate(() => getComputedStyle(document.querySelector('.writ-doc')).fontFamily)).startsWith('Georgia') && (await w.locator('.sheet').boundingBox()).width === 794);
   check('…with a quiet hint where to start', (await w.locator('.writ-doc p.is-editor-empty').getAttribute('data-placeholder')) === 'Start writing…');
   check('…and the outline beside it, empty for now', (await w.locator('.outline .empty').count()) === 1);
   await w.screenshot({ path: `${shots}/01-empty.png` });

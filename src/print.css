@@ -13,6 +13,14 @@ body,
 .writ-doc {
   white-space: pre-wrap;
 }
+/* the writing exactly as wide as on the sheet (606 px), in the hidden window as on the printed page,
+   so the page breaks are reckoned on the same lines (0.3.4) */
+body:not(.word) {
+  margin: 0;
+}
+body:not(.word) #page {
+  width: 606px;
+}
 /* a heading stays with what follows it; pictures, table rows and checklist items aren't cut in two */
 .writ-doc h1,
 .writ-doc h2,

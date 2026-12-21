@@ -1,7 +1,7 @@
 {
   "tagline": "Documents with headings, written on a sheet of paper. Word files, or Markdown.",
-  "accent": "#7a2e38",
-  "accentDark": "#d8939c",
+  "accent": "#34508f",
+  "accentDark": "#a7b8de",
   "data": ["%APPDATA%\\Writ"],
   "keepNote": "Your documents are files you saved; they are never touched."
 }

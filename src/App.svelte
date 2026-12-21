@@ -12,6 +12,7 @@
   import { toMarkdown, fromMarkdown } from './lib/convert.js';
   import { isPicture, readPicture } from './lib/pictures.js';
   import { renderWord, wordHeadings } from './lib/wordview.js';
+  import { A4H, GAP } from './lib/pages.js';
   import { createViewFinder } from './lib/viewfind.js';
   import Mark from './components/Mark.svelte';
   import Outline from './components/Outline.svelte';
@@ -44,6 +45,7 @@
   let settings = $state({ theme: 'system', outline: true, outlineWidth: 248, darkPages: true, dark: false });
   let version = $state('');
   let zoom = $state(100);
+  let pages = $state(0); // how many pages the sheet holds (a Word document; Markdown mode has none)
   let menuOpen = $state(false);
   let tableMenu = $state(false);
   let showSettings = $state(false);
@@ -137,8 +139,9 @@
     host.innerHTML = '';
     kind = k;
     plain = false;
+    pages = 0;
     const hooks = { onChange: changed, onSelection: refresh, onTransaction: tools, onLinkKey: openLink, onFindKey: (r) => openFind(r), onOpenLink: (href) => writ.openLink(href), onDropFiles: dropOnMarkdown };
-    doc = k === 'md' ? createMdEditor(host, { text: content, base, ...hooks }) : createDocEditor(host, { html: content, ...hooks });
+    doc = k === 'md' ? createMdEditor(host, { text: content, base, ...hooks }) : createDocEditor(host, { html: content, ...hooks, onPages: (n) => (pages = n) });
     window.__writ = { doc, kind: () => kind, view: () => view, html: () => doc.html?.(), json: () => doc.json?.(), text: () => doc.text?.() }; // (for the tests)
   }
 
@@ -155,6 +158,7 @@
     mount(d.kind, d.kind === 'md' ? d.text : d.html);
     doc.focus('start');
     baseline();
+    doc.layoutPages?.(); // (the pages in place before the window shows)
     refresh();
     document.title = name;
     // a Word file with formatting of its own opens as Word lays it out (drawn before the window shows)
@@ -221,6 +225,7 @@
     if (viewHost) viewHost.innerHTML = '';
     leftShown = true;
     doc.focus('start');
+    tick().then(() => doc.layoutPages?.()); // (the sheet is shown again: its pages laid out)
     refresh();
   }
   const toggleView = () => (view ? editHere() : showWord());
@@ -726,7 +731,7 @@
           <FindBar doc={view ? viewFind : doc} replace={finding.replace} seed={finding.seed} onclose={() => ((finding = null), !view && doc.focus())} />
         {/key}
       {/if}
-      <div class="sheet" class:md={kind === 'md'} class:plain style:zoom={zoom / 100} hidden={!!view}>
+      <div class="sheet" class:md={kind === 'md'} class:plain class:paged={kind === 'docx' && pages > 0} style:min-height={kind === 'docx' && pages > 0 ? `${pages * A4H + (pages - 1) * GAP}px` : null} style:zoom={zoom / 100} hidden={!!view}>
         <div class="text" bind:this={host}></div>
       </div>
       <!-- the "as Word" view: the file's own pages, drawn by docx-preview (lib/wordview.js) -->
@@ -1072,6 +1077,10 @@
   .app.focus .sheet {
     box-shadow: none;
   }
+  /* (a sheet of pages: as tall as its pages, the last one's foot margin as the others') */
+  .sheet.paged {
+    padding-bottom: 94px;
+  }
 
   /* ---------- the menu ---------- */
   .scrim {
@@ -1154,6 +1163,8 @@
     overflow: auto;
     position: relative;
     padding: 28px 28px 22vh;
+    /* the lamplight on the night-studio desk (The Scriptorium's), still while the pages scroll */
+    background: radial-gradient(ellipse 70% 55% at 50% 30%, var(--desk-glow) 0%, var(--bg) 70%);
   }
   /* A4 (210 mm wide at 96 dpi: 794 px), with 2.5 cm margins, as the document prints */
   .sheet {
@@ -1162,6 +1173,7 @@
     margin: 0 auto;
     padding: 94px 94px 120px;
     background: var(--paper);
+    background-image: var(--sheet-light);
     border-radius: 2px;
     box-shadow: var(--sheet-shadow);
     cursor: text;

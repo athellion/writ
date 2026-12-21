@@ -93,9 +93,10 @@ const isDocx = (f) => /\.docx$/i.test(f || '');
 const isMd = (f) => /\.(md|markdown|mdown|mkd)$/i.test(f || '');
 const describeForm = (form) => ({ ...form, encodingLabel: T.encodingLabel(form), eolLabel: T.EOL_NAMES[form.eol] });
 
-// the window's own colour before the page draws, and the colour of Windows' buttons in the title bar
+// the window's own colour before the page draws, and the colour of Windows' buttons in the title bar:
+// the night-studio desk and its chalk, by day and by night alike (1.0, The Scriptorium's look)
 function colours() {
-  return nativeTheme.shouldUseDarkColors ? { bg: '#161213', symbol: '#ddd2cd' } : { bg: '#ece6e1', symbol: '#3d3532' };
+  return { bg: '#171a22', symbol: '#ddd5c4' };
 }
 const titleOf = (d) => `${d.dirty ? '• ' : ''}${nameOf(d)} — Writ`;
 
@@ -553,7 +554,7 @@ ipcMain.handle('win:focus', (e, on) => {
   if (!d) return false;
   d.focusMode = !!on;
   d.win.setFullScreen(!!on);
-  if (isWin) d.win.setTitleBarOverlay({ color: '#00000000', symbolColor: on ? (nativeTheme.shouldUseDarkColors ? '#161213' : '#ece6e1') : colours().symbol, height: 40 });
+  if (isWin) d.win.setTitleBarOverlay({ color: '#00000000', symbolColor: on ? colours().bg : colours().symbol, height: 40 });
   return d.focusMode;
 });
 

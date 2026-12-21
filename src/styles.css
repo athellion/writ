@@ -1,62 +1,61 @@
-@import '@fontsource-variable/inter';
-@import '@fontsource/lora/500.css';
-@import '@fontsource/lora/600.css';
-@import '@fontsource/literata/400.css';
-@import '@fontsource/literata/400-italic.css';
-@import '@fontsource/literata/600.css';
-@import '@fontsource/literata/600-italic.css';
+@import '@fontsource/jost/400.css';
+@import '@fontsource/jost/500.css';
+@import '@fontsource/jost/600.css';
 
+/* Writ's look (1.0, his decision, 21 December 2026): The Scriptorium's. A lamplit manuscript page on
+   the night-studio desk: deep lapis night around the page, chalk for the app's words and gilt for what's
+   active; the page itself calfskin vellum written in iron-gall ink, with rubric red for the cursor,
+   bullets and links. At night the page turns to warm dark paper, its rubric to amber; the studio stays.
+   (Before 1.0: oxblood on warm grey, which sat too close to Leaf's claret.) */
 :root {
-  /* Daylight: a white sheet on a warm grey desk, with Writ's oxblood for what's active */
-  --bg: #ece6e1; /* the desk the sheet lies on, and the bars around it */
-  --surface: #faf7f4; /* panels, menus, dialogs */
-  --surface-2: #e3dcd6; /* hover, segmented controls */
-  --paper: #fffdfa; /* the sheet */
-  --paper-ink: #2b2522; /* the writing on it */
-  --paper-muted: #6a5f5a;
-  --paper-line: #e2d9d2;
-  --ink: #2c2523; /* the app's own words */
-  --muted: #6d625d;
-  --faint: #9c908a;
-  --line: #d9cfc8;
-  --accent: #7a2e38;
-  --accent-ink: #ffffff;
-  --accent-soft: #efdfe0;
-  --select: rgba(122, 46, 56, 0.16);
-  --match: rgba(212, 160, 74, 0.35);
-  --match-current: rgba(212, 160, 74, 0.75);
-  --shadow: 0 1px 2px rgba(43, 37, 34, 0.06), 0 10px 28px -10px rgba(43, 37, 34, 0.28);
-  --sheet-shadow: 0 0 0 1px rgba(43, 37, 34, 0.05), 0 2px 4px rgba(43, 37, 34, 0.05), 0 24px 50px -22px rgba(43, 37, 34, 0.35);
+  /* the studio */
+  --bg: #171a22; /* the desk the sheet lies on, and the bars around it */
+  --desk-glow: #1f2430; /* the lamplight on the desk, above the page */
+  --surface: #1d212b; /* panels, menus, dialogs */
+  --surface-2: #252a36; /* hover, segmented controls */
+  --ink: #ddd5c4; /* the app's own words: chalk */
+  --muted: #9a9384;
+  --faint: #6c6a64;
+  --line: #2f3542;
+  --accent: #c9a25a; /* gilt */
+  --accent-ink: #171a22;
+  --accent-soft: rgba(201, 162, 90, 0.16);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 34px -12px rgba(0, 0, 0, 0.7);
+  --gap-shade: rgba(0, 0, 0, 0.5); /* the sheets' shadow either side of the gap between two pages */
 
-  --font-ui: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-title: 'Lora', Georgia, serif;
-  --font-text: 'Literata', Georgia, serif;
+  /* the page: vellum, iron-gall ink, rubric and lapis */
+  --paper: #e8dfca;
+  --paper-ink: #2a251f;
+  --paper-muted: #6b6152;
+  --paper-line: #cfc2a6;
+  --page-accent: #9b3a2c; /* rubric */
+  --select: rgba(52, 80, 143, 0.22); /* lapis */
+  --match: rgba(201, 162, 90, 0.42);
+  --match-current: rgba(201, 162, 90, 0.85);
+  --sheet-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 30px 60px -20px rgba(0, 0, 0, 0.55), 0 12px 24px -12px rgba(0, 0, 0, 0.5);
+  --sheet-light: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 30%), radial-gradient(ellipse at 50% 0%, rgba(255, 250, 235, 0.35), transparent 60%);
+
+  --font-ui: 'Jost', 'Segoe UI', system-ui, sans-serif;
+  --font-title: Georgia, 'Times New Roman', serif;
+  /* the writing: Georgia, the face the Word files are saved in, so what's written on the screen is what's
+     sent (his decision, 21 December 2026; Literata before). Windows' own, so nothing is bundled. */
+  --font-text: Georgia, 'Times New Roman', serif;
   --topbar: 40px;
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 :root[data-theme='dark'] {
-  /* Night: warm dark paper (as in The Scriptorium's night page) on a darker desk */
-  --bg: #161213;
-  --surface: #211b1b;
-  --surface-2: #2c2424;
-  --paper: #241e1d;
-  --paper-ink: #e9dfd8;
-  --paper-muted: #a3958c;
-  --paper-line: #3a302d;
-  --ink: #e6dcd6;
-  --muted: #a8998f;
-  --faint: #75685f;
-  --line: #322a28;
-  --accent: #d8939c;
-  --accent-ink: #2a1215;
-  --accent-soft: #3a2226;
-  --select: rgba(216, 147, 156, 0.24);
-  --match: rgba(212, 160, 74, 0.28);
-  --match-current: rgba(212, 160, 74, 0.6);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 30px -10px rgba(0, 0, 0, 0.7);
-  --sheet-shadow: 0 0 0 1px #352b28, 0 1px 0 rgba(255, 235, 220, 0.03) inset, 0 28px 56px -22px rgba(0, 0, 0, 0.75);
-  color-scheme: dark;
+  /* the night page: warm dark paper, amber for the rubric (The Scriptorium's night page) */
+  --paper: #2a221b;
+  --paper-ink: #e6dac2;
+  --paper-muted: #a2937a;
+  --paper-line: #3a2f25;
+  --page-accent: #d4a35b;
+  --select: rgba(214, 166, 94, 0.26);
+  --match: rgba(212, 163, 91, 0.3);
+  --match-current: rgba(212, 163, 91, 0.62);
+  --sheet-shadow: 0 0 0 1px #3a2f25 inset, 0 1px 0 rgba(255, 235, 200, 0.04) inset, 0 30px 60px -20px rgba(0, 0, 0, 0.6), 0 12px 24px -12px rgba(0, 0, 0, 0.5);
+  --sheet-light: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(214, 166, 94, 0.085), transparent 70%);
 }
 
 * {
@@ -112,7 +111,7 @@ select:focus-visible {
   color: var(--paper-ink);
   font: 400 15px/1.62 var(--font-text);
   font-variant-ligatures: common-ligatures;
-  caret-color: var(--accent);
+  caret-color: var(--page-accent);
   min-height: 100%;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -160,9 +159,9 @@ select:focus-visible {
   text-decoration-color: color-mix(in srgb, var(--paper-ink) 55%, transparent);
 }
 .writ-doc a {
-  color: var(--accent);
+  color: var(--page-accent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--page-accent) 40%, transparent);
   text-underline-offset: 0.18em;
   cursor: text;
 }
@@ -177,7 +176,7 @@ select:focus-visible {
   margin: 0;
 }
 .writ-doc li::marker {
-  color: var(--accent);
+  color: var(--page-accent);
 }
 .writ-doc ul ul,
 .writ-doc ol ol,
@@ -186,7 +185,7 @@ select:focus-visible {
   margin: 0.15em 0;
 }
 .writ-doc blockquote {
-  border-left: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--page-accent) 35%, transparent);
   padding-left: 1em;
   margin-left: 0.2em;
   color: var(--paper-muted);
@@ -219,22 +218,22 @@ select:focus-visible {
   width: 0.95em;
   height: 0.95em;
   margin: 0;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 65%, var(--paper-muted));
+  border: 1.5px solid color-mix(in srgb, var(--page-accent) 65%, var(--paper-muted));
   border-radius: 4px;
   display: grid;
   place-items: center;
   cursor: pointer;
 }
 .writ-doc ul[data-type='taskList'] input[type='checkbox']:checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--page-accent);
+  border-color: var(--page-accent);
 }
 .writ-doc ul[data-type='taskList'] input[type='checkbox']:checked::after {
   content: '';
   width: 0.24em;
   height: 0.48em;
   margin-top: -0.1em;
-  border: solid var(--accent-ink);
+  border: solid var(--paper);
   border-width: 0 2px 2px 0;
   transform: rotate(42deg);
 }
@@ -259,7 +258,7 @@ select:focus-visible {
 }
 .writ-doc .writ-folded-head::after {
   content: ' …';
-  color: var(--accent);
+  color: var(--page-accent);
   font-weight: 400;
 }
 /* find */
@@ -287,7 +286,7 @@ select:focus-visible {
 }
 .writ-doc [data-resize-container].ProseMirror-selectednode img,
 .writ-doc [data-resize-state='true'] img {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--page-accent);
   outline-offset: 2px;
 }
 /* the corners that make a picture smaller or larger: seen when it's chosen or the mouse is on it */
@@ -296,7 +295,7 @@ select:focus-visible {
   height: 11px;
   margin: -5px;
   background: var(--paper);
-  border: 1.5px solid var(--accent);
+  border: 1.5px solid var(--page-accent);
   border-radius: 3px;
   opacity: 0;
   z-index: 2;
@@ -347,8 +346,63 @@ select:focus-visible {
   pointer-events: none;
 }
 .writ-doc .tableWrapper {
+  display: flow-root; /* (the table's own spacing kept inside, the same on the sheet and in a PDF) */
   overflow-x: auto;
   margin: 0 0 0.62em;
+}
+
+/* ---------- pages on the sheet (0.3.4, pages.js and editor.js) ----------
+   A turn between two pages: as tall as brings what follows to the top of the next page, the desk
+   showing through between the two sheets (wider than the sheet, over its side shadows). */
+.writ-doc .page-turn {
+  display: block;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.writ-doc .page-gap,
+.writ-doc tr.page-top-row > :first-child::after {
+  content: '';
+  position: absolute;
+  display: block;
+  height: 28px;
+  width: 822px;
+  background: var(--bg);
+  box-shadow: inset 0 14px 12px -14px var(--gap-shade), inset 0 -10px 10px -12px var(--gap-shade);
+  pointer-events: none;
+}
+.writ-doc .page-top {
+  margin-top: 0 !important;
+}
+.writ-doc tr.page-top-row > * {
+  padding-top: calc(var(--turn, 0px) + 0.35em);
+}
+.writ-doc tr.page-top-row > :first-child::after {
+  top: var(--gap-top, 0);
+  left: var(--gap-left, 0);
+}
+/* (in a table, the turn is paper across the table, so its columns' lines stop at the foot of one page
+   and start again at the next: as the table looks printed) */
+.writ-doc tr.page-top-row > :first-child::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(var(--gap-left, 0px) + 14px);
+  width: var(--sheet-w, 794px);
+  height: var(--turn, 0px);
+  background: var(--paper);
+  pointer-events: none;
+}
+.writ-doc tr.page-top-row > * {
+  background-image: linear-gradient(var(--paper-line), var(--paper-line));
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: 0 var(--turn, 0px);
+}
+.writ-doc .tableWrapper:has(tr.page-top-row) {
+  overflow: visible;
 }
 
 /* ---------- Markdown mode: the marks drawn as what they mean ---------- */
@@ -406,9 +460,9 @@ select:focus-visible {
   color: var(--paper-muted);
 }
 .md-link {
-  color: var(--accent);
+  color: var(--page-accent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--page-accent) 40%, transparent);
   text-underline-offset: 0.18em;
 }
 .md-code {
@@ -424,7 +478,7 @@ select:focus-visible {
   background: color-mix(in srgb, var(--paper-line) 35%, transparent);
 }
 .md-num {
-  color: var(--accent);
+  color: var(--page-accent);
 }
 .md-li {
   text-indent: -1.3em;
@@ -433,22 +487,22 @@ select:focus-visible {
   display: inline-block;
   width: 1.3em;
   text-indent: 0;
-  color: var(--accent);
+  color: var(--page-accent);
 }
 .md-check {
   display: inline-block;
   width: 0.95em;
   height: 0.95em;
   margin: 0 0.55em -0.13em 0;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 65%, var(--paper-muted));
+  border: 1.5px solid color-mix(in srgb, var(--page-accent) 65%, var(--paper-muted));
   border-radius: 4px;
   position: relative;
   text-indent: 0;
   cursor: pointer;
 }
 .md-check.on {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--page-accent);
+  border-color: var(--page-accent);
 }
 .md-check.on::after {
   content: '';
@@ -457,19 +511,19 @@ select:focus-visible {
   top: 0.06em;
   width: 0.24em;
   height: 0.48em;
-  border: solid var(--accent-ink);
+  border: solid var(--paper);
   border-width: 0 2px 2px 0;
   transform: rotate(42deg);
 }
 .md-quote {
-  border-left: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--page-accent) 35%, transparent);
   padding-left: 1em !important;
   margin-left: 0.2em;
   color: var(--paper-muted);
   font-style: italic;
 }
 .md-folded {
-  color: var(--accent);
+  color: var(--page-accent);
 }
 .md-rule {
   display: inline-block;
@@ -500,18 +554,18 @@ select:focus-visible {
   font-weight: 600;
 }
 .md-table a {
-  color: var(--accent);
+  color: var(--page-accent);
   text-decoration: underline;
 }
 /* a cell being written in: the caret and the chosen words as in the rest of the text, a quiet line round it */
 .md-table td,
 .md-table th {
-  caret-color: var(--accent);
+  caret-color: var(--page-accent);
   outline: none;
 }
 .md-table td:focus,
 .md-table th:focus {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--page-accent) 55%, transparent);
 }
 .md-table ::selection {
   background-color: var(--select);

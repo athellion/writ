@@ -17,7 +17,7 @@ const D = require('docx');
 const { pictureInfo, fromDataUrl, fitted } = require('./images.cjs');
 
 // The document's typeface. Georgia is on every Windows PC and every Mac, so the people the document is
-// sent to see it as it was meant; it's a calm serif close to Writ's own Literata on the screen.
+// sent to see it as it was meant; and it's the face Writ writes in on the screen too (0.3.4).
 const FONT = 'Georgia';
 const INK = '2B2522';
 
